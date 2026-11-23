@@ -210,3 +210,14 @@ Board which are ready to use :
 ### Bugfixes
 
 - RTClock: `setTime()` hung forever on a Sunday. `DateTime::dayOfWeek()` returns 0..6 (0 = Sunday) while the M41T62 expects 1..7, so the driver assert looped in `M41T62_assert_failed()`. Sunday is now written as 7.
+
+# Unreleased
+
+### Breaking changes
+
+- Modem (OI-Core): replaced the UART modem driver (SARA-R4, which did not work on this board) by a driver for the Telit LE910Q1-WW over native USB (`esp_modem_usb_dte` + PPP netif). `Core::modem` is now a static object: `core.modem.begin(apn)`, `start()`, `stop()`, `setApn()`, `waitConnected()`, `isConnected()`, `getRssi()`, `getNetif()`. `connect()`, `disconnect()`, `getSignalQuality()` and `sendSMS()` are removed. A background task powers the modem on when needed, registers, opens PPP and reconnects by itself.
+- OI-Core: removed `CORE_MODEM_UART`, `CORE_MODEM_PIN_TX` and `CORE_MODEM_PIN_RX` (GPIO19/20 are the native USB D-/D+). `Core::init()` now configures `CORE_MODEM_PIN_POWER_ON` as an output, low.
+
+### Misc
+
+- `sdkconfig.ci.defaults.core`: `CONFIG_USB_HOST_CONTROL_TRANSFER_MAX_SIZE=1024`, the LE910Q1 configuration descriptor does not fit in the default 256 B.

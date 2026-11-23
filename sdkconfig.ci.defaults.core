@@ -8,3 +8,5 @@ CONFIG_MQTT_TRANSPORT_WEBSOCKET=y
 CONFIG_MQTT_TRANSPORT_WEBSOCKET_SECURE=y
 # Disable spi usage during ota update
 CONFIG_SPI_FLASH_AUTO_SUSPEND=y
+# Modem (LE910Q1): its USB configuration descriptor is larger than the default 256 B
+CONFIG_USB_HOST_CONTROL_TRANSFER_MAX_SIZE=1024

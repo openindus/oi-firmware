@@ -32,7 +32,7 @@ public:
     static CAN can;
     static RS rs;
     static RTClock rtc;
-    static Modem *modem;
+    static Modem modem;
 
 private:
     static ioex_device_t *_ioex;
