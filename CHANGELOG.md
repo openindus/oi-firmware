@@ -229,6 +229,7 @@ Board which are ready to use :
 
 ### Documentation
 
+- AnalogLS: how to connect 2-wire, 3-wire and 4-wire RTDs (PT100/PT1000): terminal names (EANA1+ = `AIN_A_P`, ...), wiring drawings, how to choose, how many per module, troubleshooting.
 - Added the 4G LTE modem documentation (OI-Core Full and MFF2): connection sequence, APN, SIM PIN, status, example and API. The OI-Core page and the Cloud example now refer to it.
 - OI-Core page: the four versions (Ethernet, No 4G, Full, MFF2) and their features (USB Host, 4G modem with nano-SIM holder or eSIM).
 

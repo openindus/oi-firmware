@@ -6,7 +6,7 @@ OI-AnalogLS
 Description
 -----------
 
-The OI-AnalogLS module is analog input module designed to interface discrete sensors such as PT100, PT100, thermocouples, Wheatstone bridge, strain gauge, ...
+The OI-AnalogLS module is analog input module designed to interface discrete sensors such as PT100, PT1000, thermocouples, Wheatstone bridge, strain gauge, ...
 
 **Key Features:**
 
@@ -41,6 +41,9 @@ The pinout of the module is as follow :
     :align: center
 
 |
+
+The terminals EANA1+ to EANA5- are called ``AIN_A_P`` to ``AIN_E_N`` in the code, see :ref:`ainls_terminals`.
+To connect a PT100 or PT1000 temperature sensor (2, 3 or 4 wires), see :ref:`ainls_rtd`.
 
 Functions
 ---------
