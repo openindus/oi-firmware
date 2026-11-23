@@ -186,27 +186,27 @@ int SC16IS750_queue_available()
 int SC16IS750_queue_read()
 {
     uint8_t tmp;
-    queue_pop(&tmp);
+    if (queue_pop(&tmp) != 0)
+    {
+        return -1;
+    }
     return tmp;
 }
 
 
 int SC16IS750_queue_read_bytes(uint8_t *data, int len)
 {
-    int avail = queue_size();
-    if(len < avail)
+    if ((data == NULL) || (len <= 0))
     {
-        avail = len;
+        return 0;
     }
 
-    uint8_t tmp[avail];
-    for(int i = 0; i < avail; i++)
+    int count = 0;
+    while ((count < len) && (queue_pop(&data[count]) == 0))
     {
-        queue_pop(&tmp[i]);
+        count++;
     }
-    
-    memcpy(data, &tmp[0], avail*sizeof(uint8_t));
-    return 0;
+    return count;
 }
 
 void SC16IS750_flush() 

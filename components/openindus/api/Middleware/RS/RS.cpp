@@ -60,8 +60,8 @@ int RS::read(void)
 
 size_t RS::read(uint8_t *buffer, size_t size)
 {
-    SC16IS750_queue_read_bytes(buffer, size);
-    return size;
+    int len = (size > INT_MAX) ? INT_MAX : static_cast<int>(size);
+    return static_cast<size_t>(SC16IS750_queue_read_bytes(buffer, len));
 }
 
 size_t RS::write(uint8_t byte)
