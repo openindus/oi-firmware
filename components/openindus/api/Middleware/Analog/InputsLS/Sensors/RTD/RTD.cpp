@@ -35,7 +35,14 @@ float RTD::_calculateRTD(int16_t adcCode)
 
 /**
  * @brief Read RTD resistor (ohm)
- * 
+ *
+ * Wiring depends on the number of AIns given to addSensor():
+ * - 2 wires: {EXC+, EXC-}
+ * - 3 wires: {EXC+, SENSE, EXC-}
+ * - 4 wires: {EXC+, SENSE+, SENSE-, EXC-}
+ * EXC+ must be a positive AIn (AIN_x_P) and EXC- a negative AIn (AIN_x_N).
+ * EXC+ and SENSE+ are on one end of the RTD, SENSE(-) and EXC- on the other end.
+ *
  * @return float R_RTD value
  */
 float RTD::readResistor(bool print_result)
@@ -43,6 +50,22 @@ float RTD::readResistor(bool print_result)
     float rRTD = 0.0;
     float rRTD0 = 0.0;
     float rRTD1 = 0.0;
+
+    /* RTD 4 wires: the excitation current flows EXC+ -> RTD -> EXC-,
+       the voltage is measured on the sense wires where no current flows,
+       so neither the cable nor the board input resistance is measured */
+    if (_ainPins[3] != AIN_NULL) {
+        _mux_config.hs_index = 0;
+        _mux_config.ls_index = 3;
+        int16_t adcCode = raw_read(1, 2);
+        /* abs(): sense wires swapped give the same value */
+        rRTD = std::abs(_calculateRTD(adcCode));
+        if (print_result) {
+            // result is a resistance
+            print_float(rRTD, "Ω");
+        }
+        return rRTD;
+    }
 
     /* MEASURE WITH TWO INPUTS */
 
