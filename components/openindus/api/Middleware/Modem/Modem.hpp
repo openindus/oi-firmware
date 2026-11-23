@@ -51,6 +51,15 @@ public:
     static esp_err_t begin(const char *apn = NULL);
 
     /**
+     * @brief Stop the connection task (PPP closed, radio off: the modem stays powered),
+     * uninstall the USB Host and free the resources. begin() can be called again.
+     * The APN and PIN are kept.
+     *
+     * @return ESP_OK on success, ESP_ERR_TIMEOUT if the task did not stop (resources kept)
+     */
+    static esp_err_t end(void);
+
+    /**
      * @brief Radio on: registration then PPP, retried until stop(). The IP is
      * obtained asynchronously (IP_EVENT_PPP_GOT_IP).
      */
@@ -130,6 +139,7 @@ private:
 
     static gpio_num_t _powerPin;
 
+    static esp_err_t _teardown(void);
     static void _task(void *arg);
     static void _usbHostTask(void *arg);
     static void _onIpEvent(void *arg, esp_event_base_t base, int32_t id, void *data);

@@ -6,6 +6,10 @@
  * @see https://openindus.com
  */
 
+/* Debug logs (AT commands and responses) compiled in whatever CONFIG_LOG_MAXIMUM_LEVEL,
+ * shown only after esp_log_level_set("Modem", ESP_LOG_DEBUG) */
+#define LOG_LOCAL_LEVEL ESP_LOG_DEBUG
+
 #include "Modem.hpp"
 
 #include <stdlib.h>
@@ -20,6 +24,7 @@
 #include "esp_modem_config.h"
 #include "esp_modem_usb_config.h"
 #include "usb/usb_host.h"
+#include "usb/cdc_acm_host.h"
 
 using namespace esp_modem;
 
@@ -44,10 +49,14 @@ static const char* TAG = "Modem";
 #define MODEM_PIN_TIMEOUT_MS        10000
 #define MODEM_SIM_RETRY_MS          10000   // SIM not ready (no SIM, PIN...): checked again after this
 #define MODEM_SIM_READY_MS          10000   // After a PIN: wait this long for +CPIN: READY
-#define MODEM_DATA_RETRY_MS         5000
+#define MODEM_DATA_RETRY_MS         5000    // Connection lost: new attempt after this
 #define MODEM_GOT_IP_TIMEOUT_MS     60000
 #define MODEM_REG_TIMEOUT_MS        120000
 #define MODEM_REG_POLL_MS           2000
+#define MODEM_BACKOFF_MIN_MS        30000   // Failed attempt: radio off this long, doubled each time...
+#define MODEM_BACKOFF_MAX_MS        900000  // ...up to this. Reset by a connection, setApn() or setPin()
+#define MODEM_END_TIMEOUT_MS        60000   // end(): max time for the task to stop (PPP close can take 30 s)
+#define MODEM_USB_END_TIMEOUT_MS    5000
 
 #define MODEM_APN_MAX_LEN           64
 #define MODEM_PIN_MAX_LEN           9       // 8 digits + '\0'
@@ -58,6 +67,9 @@ static const char* TAG = "Modem";
 #define USB_GONE_BIT        BIT2
 #define RUN_BIT             BIT3    // start() / stop()
 #define WAKE_BIT            BIT4    // stop(), setApn() or setPin(): leave the current wait
+#define QUIT_BIT            BIT5    // end(): the task stops
+#define TASK_DONE_BIT       BIT6    // The connection task has stopped
+#define USB_TASK_DONE_BIT   BIT7    // The USB Host task has stopped
 
 /* +CEREG <stat> (3GPP TS 27.007) */
 #define CEREG_NOT_SEARCHING 0
@@ -71,13 +83,19 @@ gpio_num_t Modem::_powerPin = GPIO_NUM_NC;
 
 static EventGroupHandle_t _events = NULL;
 static esp_netif_t *_netif = NULL;
+static TaskHandle_t _taskHandle = NULL;
+static TaskHandle_t _usbTaskHandle = NULL;
+static bool _usbInstalled = false;
+static bool _handlersRegistered = false;
+static volatile bool _usbQuit = false;
+static portMUX_TYPE _statusLock = portMUX_INITIALIZER_UNLOCKED;
 static portMUX_TYPE _cfgLock = portMUX_INITIALIZER_UNLOCKED;
 static char _apn[MODEM_APN_MAX_LEN];    // Under _cfgLock
 static bool _apnChanged = false;        // Under _cfgLock
 static char _pin[MODEM_PIN_MAX_LEN];    // Under _cfgLock, "" = none
 static bool _pinNew = false;            // Under _cfgLock: _pin not tried yet
 static volatile int _csq = 99;          // Last AT+CSQ <rssi> before data mode, 99 = unknown
-static volatile ModemStatus _status = ModemStatus::OFF;
+static ModemStatus _status = ModemStatus::OFF;  // Under _statusLock (modem task and IP event handler)
 
 /**
  * @brief Update the status
@@ -85,8 +103,10 @@ static volatile ModemStatus _status = ModemStatus::OFF;
  */
 static bool _setStatus(ModemStatus status)
 {
+    taskENTER_CRITICAL(&_statusLock);
     bool changed = (_status != status);
     _status = status;
+    taskEXIT_CRITICAL(&_statusLock);
     return changed;
 }
 
@@ -139,20 +159,24 @@ esp_err_t Modem::begin(const char *apn)
         return ESP_ERR_NO_MEM;
     }
 
+    /* Any failure below: what was done is undone, begin() can be called again */
+    _handlersRegistered = true;
     err = esp_event_handler_register(IP_EVENT, IP_EVENT_PPP_GOT_IP, &_onIpEvent, NULL);
     if (err == ESP_OK) {
         err = esp_event_handler_register(IP_EVENT, IP_EVENT_PPP_LOST_IP, &_onIpEvent, NULL);
     }
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Event handler registration failed: %s", esp_err_to_name(err));
+        _teardown();
         return err;
     }
 
-    /* PPP netif: kept for the whole application lifetime, reused across USB reconnections */
+    /* PPP netif: kept until end(), reused across USB reconnections */
     esp_netif_config_t netif_ppp_config = ESP_NETIF_DEFAULT_PPP();
     _netif = esp_netif_new(&netif_ppp_config);
     if (_netif == NULL) {
         ESP_LOGE(TAG, "PPP netif creation failed");
+        _teardown();
         return ESP_FAIL;
     }
 
@@ -163,15 +187,93 @@ esp_err_t Modem::begin(const char *apn)
     err = usb_host_install(&host_config);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "USB Host install failed: %s", esp_err_to_name(err));
+        _teardown();
         return err;
     }
-    if (xTaskCreatePinnedToCore(_usbHostTask, "usb_host", 4096, NULL, 6, NULL, 0) != pdPASS) {
+    _usbInstalled = true;
+    _usbQuit = false;
+    if (xTaskCreatePinnedToCore(_usbHostTask, "usb_host", 4096, NULL, 6, &_usbTaskHandle, 0) != pdPASS) {
+        _usbTaskHandle = NULL;
+        _teardown();
         return ESP_ERR_NO_MEM;
     }
 
-    if (xTaskCreate(_task, "modem", 6144, NULL, 5, NULL) != pdPASS) {
+    if (xTaskCreate(_task, "modem", 6144, NULL, 5, &_taskHandle) != pdPASS) {
+        _taskHandle = NULL;
+        _teardown();
         return ESP_ERR_NO_MEM;
     }
+    return ESP_OK;
+}
+
+esp_err_t Modem::end(void)
+{
+    if (_events == NULL) {
+        ESP_LOGW(TAG, "Not started");
+        return ESP_ERR_INVALID_STATE;
+    }
+    return _teardown();
+}
+
+/**
+ * @brief Undo begin(), step by step (also used when begin() fails half-way)
+ */
+esp_err_t Modem::_teardown(void)
+{
+    esp_err_t err;
+
+    /* Connection task: closes PPP, radio off, destroys the DCE/DTE (USB device closed) */
+    if (_taskHandle != NULL) {
+        xEventGroupClearBits(_events, RUN_BIT);
+        xEventGroupSetBits(_events, QUIT_BIT | WAKE_BIT);
+        if (!(xEventGroupWaitBits(_events, TASK_DONE_BIT, pdFALSE, pdFALSE,
+                                  pdMS_TO_TICKS(MODEM_END_TIMEOUT_MS)) & TASK_DONE_BIT)) {
+            ESP_LOGE(TAG, "The modem task did not stop within %d s", MODEM_END_TIMEOUT_MS / 1000);
+            return ESP_ERR_TIMEOUT;
+        }
+        _taskHandle = NULL;
+    }
+
+    /* CDC-ACM driver: installed by esp_modem with the first DTE, never removed by it */
+    if (_usbInstalled) {
+        err = cdc_acm_host_uninstall();
+        if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) { // ESP_ERR_INVALID_STATE: not installed
+            ESP_LOGW(TAG, "CDC-ACM driver uninstall failed: %s", esp_err_to_name(err));
+        }
+    }
+
+    /* USB Host task: frees the devices then stops */
+    if (_usbTaskHandle != NULL) {
+        _usbQuit = true;
+        usb_host_lib_unblock();
+        if (!(xEventGroupWaitBits(_events, USB_TASK_DONE_BIT, pdFALSE, pdFALSE,
+                                  pdMS_TO_TICKS(MODEM_USB_END_TIMEOUT_MS)) & USB_TASK_DONE_BIT)) {
+            ESP_LOGE(TAG, "The USB Host task did not stop within %d s", MODEM_USB_END_TIMEOUT_MS / 1000);
+            return ESP_ERR_TIMEOUT;
+        }
+        _usbTaskHandle = NULL;
+    }
+    if (_usbInstalled) {
+        err = usb_host_uninstall();
+        if (err != ESP_OK) {
+            ESP_LOGW(TAG, "USB Host uninstall failed: %s", esp_err_to_name(err));
+        }
+        _usbInstalled = false;
+    }
+
+    if (_handlersRegistered) {
+        esp_event_handler_unregister(IP_EVENT, IP_EVENT_PPP_GOT_IP, &_onIpEvent);
+        esp_event_handler_unregister(IP_EVENT, IP_EVENT_PPP_LOST_IP, &_onIpEvent);
+        _handlersRegistered = false;
+    }
+    if (_netif != NULL) {
+        esp_netif_destroy(_netif);
+        _netif = NULL;
+    }
+    vEventGroupDelete(_events);
+    _events = NULL;
+    _csq = 99;
+    _setStatus(ModemStatus::OFF);
     return ESP_OK;
 }
 
@@ -236,7 +338,10 @@ void Modem::setPin(const char *pin)
 
 ModemStatus Modem::getStatus(void)
 {
-    return _status;
+    taskENTER_CRITICAL(&_statusLock);
+    ModemStatus status = _status;
+    taskEXIT_CRITICAL(&_statusLock);
+    return status;
 }
 
 const char *Modem::statusToString(ModemStatus status)
@@ -291,13 +396,31 @@ esp_netif_t *Modem::getNetif(void)
  */
 void Modem::_usbHostTask(void *arg)
 {
-    while (1) {
+    while (!_usbQuit) {
         uint32_t flags = 0;
-        usb_host_lib_handle_events(portMAX_DELAY, &flags);
+        usb_host_lib_handle_events(portMAX_DELAY, &flags);  // Unblocked by end()
         if (flags & USB_HOST_LIB_EVENT_FLAGS_NO_CLIENTS) {
             usb_host_device_free_all();
         }
     }
+
+    /* end(): free the devices so that usb_host_uninstall() succeeds */
+    if (usb_host_device_free_all() == ESP_ERR_NOT_FINISHED) {
+        for (int i = 0; i < 20; i++) {
+            uint32_t flags = 0;
+            usb_host_lib_handle_events(pdMS_TO_TICKS(100), &flags);
+            if (flags & USB_HOST_LIB_EVENT_FLAGS_ALL_FREE) {
+                break;
+            }
+        }
+    }
+    xEventGroupSetBits(_events, USB_TASK_DONE_BIT);
+    vTaskDelete(NULL);
+}
+
+static bool _quitting(void)
+{
+    return (xEventGroupGetBits(_events) & QUIT_BIT) != 0;
 }
 
 /**
@@ -305,7 +428,7 @@ void Modem::_usbHostTask(void *arg)
  */
 static bool _usbPresent(uint32_t timeout_ms)
 {
-    for (uint32_t t = 0; t <= timeout_ms; t += MODEM_USB_POLL_MS) {
+    for (uint32_t t = 0; t <= timeout_ms && !_quitting(); t += MODEM_USB_POLL_MS) {
         uint8_t addrs[4];
         int num = 0;
         if (usb_host_device_addr_list_fill(sizeof(addrs), addrs, &num) == ESP_OK && num > 0) {
@@ -593,7 +716,7 @@ static const char *_emmCauseStr(int cause)
     case 5:   return "IMEI not accepted";
     case 6:   return "illegal ME (device rejected by the network)";
     case 7:   return "EPS services not allowed (no data subscription?)";
-    case 8:   return "EPS and non-EPS services not allowed";
+    case 8:   return "EPS and non-EPS services not allowed (SIM not activated, no credit or no roaming agreement?)";
     case 9:   return "UE identity cannot be derived by the network";
     case 10:  return "implicitly detached";
     case 11:  return "PLMN not allowed";
@@ -608,6 +731,45 @@ static const char *_emmCauseStr(int cause)
     case 111: return "protocol error, unspecified";
     default:  return "see 3GPP TS 24.301";
     }
+}
+
+/**
+ * @brief EMM reject cause from the +CEER text (Qualcomm based modules, ex: "EMM_CAUSE_ILLEGAL_UE").
+ * Some modules report a reject with +CEREG stat 0 (not searching) and no cause, but give it in +CEER.
+ *
+ * @return EMM cause, -1 if the text is not a known reject cause
+ */
+static int _emmCauseFromCeer(const std::string &ceer)
+{
+    static const struct {
+        const char *name;
+        int cause;
+    } causes[] = {
+        /* Longest names first: "EPS_SERVICES_NOT_ALLOWED" is part of other names */
+        { "EPS_AND_NON_EPS_SERVICES_NOT_ALLOWED", 8 },
+        { "EPS_SERVICES_NOT_ALLOWED_IN_THIS_PLMN", 14 },
+        { "EPS_SERVICES_NOT_ALLOWED", 7 },
+        { "IMSI_UNKNOWN_IN_HSS", 2 },
+        { "ILLEGAL_UE", 3 },
+        { "IMEI_NOT_ACCEPTED", 5 },
+        { "ILLEGAL_ME", 6 },
+        { "PLMN_NOT_ALLOWED", 11 },
+        { "TRACKING_AREA_NOT_ALLOWED", 12 },
+        { "ROAMING_NOT_ALLOWED", 13 },
+        { "NO_SUITABLE_CELLS", 15 },
+        { "ESM_FAILURE", 19 },
+        { "CONGESTION", 22 },
+        { "NOT_AUTHORIZED_FOR_THIS_CSG", 25 },
+    };
+    if (ceer.find("EMM_CAUSE") == std::string::npos) {
+        return -1;
+    }
+    for (const auto &c : causes) {
+        if (ceer.find(c.name) != std::string::npos) {
+            return c.cause;
+        }
+    }
+    return -1;
 }
 
 /**
@@ -642,8 +804,10 @@ static bool _getCereg(DCE *dce, int *stat, int *cause, std::string &err)
     if (fields.size() >= 2) {
         *stat = atoi(fields[1].c_str());
     }
-    if (fields.size() >= 7 && !fields[6].empty()) {
-        *cause = atoi(fields[6].c_str());
+    /* Reject cause: last field. The LE910Q1 adds empty fields before <cause_type>,<reject_cause>
+     * (ex: +CEREG: 3,3,"6426","011B7508",7,,,,0,8), the 3GPP format has them at index 5 and 6. */
+    if (fields.size() >= 7 && !fields.back().empty()) {
+        *cause = atoi(fields.back().c_str());
     }
     return true;
 }
@@ -669,6 +833,7 @@ static bool _waitRegistered(DCE *dce, uint32_t timeout_ms)
             return true;
         }
         if (stat != last) {
+            int prev = last;
             last = stat;
             if (!ok) {
                 ESP_LOGW(TAG, "Cannot read the registration state: %s", err.c_str());
@@ -681,11 +846,25 @@ static bool _waitRegistered(DCE *dce, uint32_t timeout_ms)
                     ESP_LOGE(TAG, "Network found but registration denied by the operator: %s",
                              _getCeer(dce).c_str());
                 }
+                return false;   // The modem does not retry by itself: next attempt after the backoff
             } else if (stat == CEREG_SEARCHING) {
                 _setStatus(ModemStatus::SEARCHING);
                 ESP_LOGI(TAG, "Searching for a network...");
             } else if (stat == CEREG_NOT_SEARCHING) {
-                ESP_LOGW(TAG, "Not registered and not searching (no operator available?)");
+                /* Searching then stopped: some modules report an attach reject this way, the cause
+                 * being only in +CEER. No retry until the next attempt (the SIM is barred for now). */
+                std::string ceer = _getCeer(dce);
+                int ceerCause = _emmCauseFromCeer(ceer);
+                if (ceerCause >= 0 && prev == CEREG_SEARCHING) {   // Else may be the error of a previous attempt
+                    _setStatus(ModemStatus::DENIED);
+                    ESP_LOGE(TAG, "Network found but registration denied by the operator: cause %d, %s",
+                             ceerCause, _emmCauseStr(ceerCause));
+                    return false;
+                }
+                ESP_LOGW(TAG, "Not registered and not searching (no operator available?), %s%s%s",
+                         _signalText(dce).c_str(), ceer.empty() ? "" : ", last error: ", ceer.c_str());
+                std::string out;
+                _at(dce, "AT+COPS?", out);  // Debug: operator selection mode
             } else if (stat == CEREG_UNKNOWN) {
                 ESP_LOGW(TAG, "Registration state unknown (out of coverage?)");
             }
@@ -726,6 +905,7 @@ static void _configureNetwork(DCE *dce)
     }
     std::string out;
     _at(dce, "AT+CGDCONT=2", out); // Undefine context 2 (may be auto-provisioned by the operator)
+    _at(dce, "AT+CGDCONT?", out);  // Debug: contexts actually used for the attach
 
     /* Radio off/on: the modem retries the attach with the new APN */
     _atCheck(dce, "AT+CFUN=4");
@@ -750,7 +930,41 @@ static void _setupModem(DCE *dce)
 }
 
 /**
- * @brief Connection task: USB presence and power, SIM, registration, PPP, reconnection
+ * @brief No SIM detected: force the modem to read the SIM again (minimum functionality then radio off).
+ * Without it, a SIM inserted after the modem power-on is only seen at the next power cycle.
+ */
+static void _simRefresh(DCE *dce)
+{
+    std::string out;
+    ESP_LOGD(TAG, "No SIM: SIM interface reset");
+    _at(dce, "AT+CFUN=0", out, MODEM_PIN_TIMEOUT_MS);
+    vTaskDelay(pdMS_TO_TICKS(1000));
+    _at(dce, "AT+CFUN=4", out, MODEM_PIN_TIMEOUT_MS);
+}
+
+
+/**
+ * @brief Failed attempt: radio off, then wait before the next one (doubled each time, reset by
+ * setApn(), setPin(), stop() or end()). Avoids hammering the network, which some operators penalize.
+ */
+static void _backoff(DCE *dce, bool *radioOn, uint32_t *backoffMs)
+{
+    if (*radioOn) {
+        _atCheck(dce, "AT+CFUN=4");
+        *radioOn = false;
+    }
+    ESP_LOGW(TAG, "Radio off, next attempt in %lu s", (unsigned long)(*backoffMs / 1000));
+    EventBits_t bits = xEventGroupWaitBits(_events, USB_GONE_BIT | WAKE_BIT, pdFALSE, pdFALSE,
+                                           pdMS_TO_TICKS(*backoffMs));
+    if (bits & WAKE_BIT) {
+        *backoffMs = MODEM_BACKOFF_MIN_MS;  // New settings: retry at once, from the shortest delay
+    } else if (!(bits & USB_GONE_BIT)) {
+        *backoffMs = (*backoffMs * 2 > MODEM_BACKOFF_MAX_MS) ? MODEM_BACKOFF_MAX_MS : *backoffMs * 2;
+    }
+}
+
+/**
+ * @brief Connection task: USB presence and power, SIM, registration, PPP, reconnection. Stops on end().
  */
 void Modem::_task(void *arg)
 {
@@ -758,17 +972,21 @@ void Modem::_task(void *arg)
     usb_config.install_usb_host = false;    // Done by begin()
     const esp_modem_dte_config_t dte_config = ESP_MODEM_DTE_DEFAULT_USB_CONFIG(usb_config);
     esp_modem_dce_config_t dce_config = ESP_MODEM_DCE_DEFAULT_CONFIG(_apn);
+    uint32_t backoffMs = MODEM_BACKOFF_MIN_MS;
 
-    while (1) {
+    while (!_quitting()) {
         xEventGroupClearBits(_events, CONNECTED_BIT | DISCONNECTED_BIT | USB_GONE_BIT);
 
         /* Power-on pulse only if the modem is not on USB (off, or gone and not back).
          * create_usb_dte() can't be given a timeout: without C++ exceptions it aborts. */
         if (!_usbPresent(MODEM_USB_PRESENT_MS)) {
+            if (_quitting()) {
+                break;
+            }
             ESP_LOGD(TAG, "Modem not on USB after %d ms, power on", MODEM_USB_PRESENT_MS);
             _powerOn();
             if (!_usbPresent(MODEM_USB_BOOT_MS)) {
-                if (_setStatus(ModemStatus::NO_MODEM)) {
+                if (!_quitting() && _setStatus(ModemStatus::NO_MODEM)) {
                     ESP_LOGE(TAG, "Modem not detected on USB %d s after power on (power supply?), retrying",
                              MODEM_USB_BOOT_MS / 1000);
                 }
@@ -780,7 +998,7 @@ void Modem::_task(void *arg)
         std::shared_ptr<DTE> dte = create_usb_dte(&dte_config);
         if (dte == nullptr) {
             ESP_LOGE(TAG, "Failed to create USB DTE");
-            vTaskDelay(pdMS_TO_TICKS(MODEM_DATA_RETRY_MS));
+            xEventGroupWaitBits(_events, QUIT_BIT, pdFALSE, pdFALSE, pdMS_TO_TICKS(MODEM_DATA_RETRY_MS));
             continue;
         }
         dte->set_error_cb(_onUsbError);
@@ -788,7 +1006,7 @@ void Modem::_task(void *arg)
         std::unique_ptr<DCE> dce = create_generic_dce(&dce_config, dte, _netif);
         if (dce == nullptr) {
             ESP_LOGE(TAG, "Failed to create DCE");
-            vTaskDelay(pdMS_TO_TICKS(MODEM_DATA_RETRY_MS));
+            xEventGroupWaitBits(_events, QUIT_BIT, pdFALSE, pdFALSE, pdMS_TO_TICKS(MODEM_DATA_RETRY_MS));
             continue;
         }
         ESP_LOGI(TAG, "Modem detected on USB");
@@ -808,7 +1026,7 @@ void Modem::_task(void *arg)
         int atFails = 0;
         bool setupDone = false;
 
-        while (!(xEventGroupGetBits(_events) & USB_GONE_BIT)) {
+        while (!(xEventGroupGetBits(_events) & (USB_GONE_BIT | QUIT_BIT))) {
 
             if (dce->sync() != command_result::OK) {
                 if (++atFails >= MODEM_AT_FAIL_MAX) {
@@ -830,22 +1048,27 @@ void Modem::_task(void *arg)
                 setupDone = true;
             }
 
-            /* Stopped: radio off, wait for start() */
+            /* Stopped: radio off, wait for start() or end() */
             if (!(xEventGroupGetBits(_events) & RUN_BIT)) {
                 _setStatus(ModemStatus::OFF);
+                backoffMs = MODEM_BACKOFF_MIN_MS;
                 if (radioOn) {
                     _atCheck(dce.get(), "AT+CFUN=4");
                     radioOn = false;
                 }
-                xEventGroupWaitBits(_events, RUN_BIT | USB_GONE_BIT, pdFALSE, pdFALSE, portMAX_DELAY);
+                xEventGroupWaitBits(_events, RUN_BIT | USB_GONE_BIT | QUIT_BIT, pdFALSE, pdFALSE, portMAX_DELAY);
                 continue;
             }
             xEventGroupClearBits(_events, WAKE_BIT);
 
             /* SIM: not ready (no SIM, PIN...) -> checked again later, or at once after setPin() */
             if (!_checkSim(dce.get())) {
-                xEventGroupWaitBits(_events, USB_GONE_BIT | WAKE_BIT, pdFALSE, pdFALSE,
-                                    pdMS_TO_TICKS(MODEM_SIM_RETRY_MS));
+                EventBits_t bits = xEventGroupWaitBits(_events, USB_GONE_BIT | WAKE_BIT | QUIT_BIT, pdFALSE,
+                                                       pdFALSE, pdMS_TO_TICKS(MODEM_SIM_RETRY_MS));
+                if (!(bits & (USB_GONE_BIT | QUIT_BIT)) && Modem::getStatus() == ModemStatus::SIM_NOT_INSERTED) {
+                    _simRefresh(dce.get());     // Hot insertion: the modem does not read the SIM again by itself
+                    radioOn = false;            // Radio turned on again once the SIM is ready
+                }
                 continue;
             }
 
@@ -861,6 +1084,9 @@ void Modem::_task(void *arg)
             }
 
             if (!_waitRegistered(dce.get(), MODEM_REG_TIMEOUT_MS)) {
+                if (!(xEventGroupGetBits(_events) & (USB_GONE_BIT | WAKE_BIT))) {
+                    _backoff(dce.get(), &radioOn, &backoffMs);  // Timeout (logged with its cause)
+                }
                 continue;
             }
             _setStatus(ModemStatus::REGISTERED);
@@ -882,10 +1108,9 @@ void Modem::_task(void *arg)
             xEventGroupClearBits(_events, CONNECTED_BIT | DISCONNECTED_BIT);
             if (!dce->set_mode(modem_mode::DATA_MODE)) {
                 std::string ceer = _getCeer(dce.get());
-                ESP_LOGE(TAG, "Data connection refused%s%s (wrong APN or no data subscription?), retry in %d s",
-                         ceer.empty() ? "" : ": ", ceer.c_str(), MODEM_DATA_RETRY_MS / 1000);
-                xEventGroupWaitBits(_events, USB_GONE_BIT | WAKE_BIT, pdFALSE, pdFALSE,
-                                    pdMS_TO_TICKS(MODEM_DATA_RETRY_MS));
+                ESP_LOGE(TAG, "Data connection refused%s%s (wrong APN or no data subscription?)",
+                         ceer.empty() ? "" : ": ", ceer.c_str());
+                _backoff(dce.get(), &radioOn, &backoffMs);
                 continue;
             }
 
@@ -896,7 +1121,8 @@ void Modem::_task(void *arg)
             }
             bool noIp = false;
             if ((bits & CONNECTED_BIT) && !(bits & WAKE_BIT)) {
-                /* Connected: stay here until the link is lost, stop(), setApn() or setPin() */
+                backoffMs = MODEM_BACKOFF_MIN_MS;
+                /* Connected: stay here until the link is lost, stop(), setApn(), setPin() or end() */
                 bits = xEventGroupWaitBits(_events, DISCONNECTED_BIT | USB_GONE_BIT | WAKE_BIT, pdFALSE, pdFALSE,
                                            portMAX_DELAY);
                 if (bits & USB_GONE_BIT) {
@@ -906,17 +1132,28 @@ void Modem::_task(void *arg)
                 noIp = true;
             }
 
-            /* Back to command mode then retry (at once after stop(), setApn() or setPin()) */
+            /* Back to command mode then retry (at once after stop(), setApn(), setPin() or end()) */
             dce->set_mode(modem_mode::COMMAND_MODE);
             if (noIp) {
                 std::string ceer = _getCeer(dce.get());
-                ESP_LOGE(TAG, "No IP address after %d s%s%s (wrong APN or no data subscription?), retrying",
+                ESP_LOGE(TAG, "No IP address after %d s%s%s (wrong APN or no data subscription?)",
                          MODEM_GOT_IP_TIMEOUT_MS / 1000, ceer.empty() ? "" : ": ", ceer.c_str());
-            }
-            if (!(xEventGroupGetBits(_events) & WAKE_BIT)) {
+                _backoff(dce.get(), &radioOn, &backoffMs);
+            } else if (!(xEventGroupGetBits(_events) & WAKE_BIT)) {
+                /* Connection lost: new attempt soon */
                 xEventGroupWaitBits(_events, USB_GONE_BIT | WAKE_BIT, pdFALSE, pdFALSE,
                                     pdMS_TO_TICKS(MODEM_DATA_RETRY_MS));
             }
+        }
+
+        if (_quitting()) {
+            /* end(): radio off, the modem stays powered */
+            if (!(xEventGroupGetBits(_events) & USB_GONE_BIT) && radioOn) {
+                _atCheck(dce.get(), "AT+CFUN=4");
+            }
+            dce.reset();
+            dte.reset();
+            break;
         }
 
         ESP_LOGW(TAG, "Modem lost, waiting for it on USB");
@@ -924,4 +1161,7 @@ void Modem::_task(void *arg)
         dce.reset();
         dte.reset();
     }
+
+    xEventGroupSetBits(_events, TASK_DONE_BIT);
+    vTaskDelete(NULL);
 }

@@ -4,4 +4,5 @@ dependencies:
     version: ">=5.5"
   espressif/esp_modem: ^1.4.0
   espressif/esp_modem_usb_dte: ^1
+  espressif/usb_host_cdc_acm: ^2.2
   espressif/pid_ctrl: ^0.3.1
