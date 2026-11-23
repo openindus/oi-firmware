@@ -218,6 +218,11 @@ Board which are ready to use :
 - Modem (OI-Core): replaced the UART modem driver (SARA-R4, which did not work on this board) by a driver for the Telit LE910Q1-WW over native USB (`esp_modem_usb_dte` + PPP netif). `Core::modem` is now a static object: `core.modem.begin(apn)` (no APN: automatic, provided by the network), `end()`, `start()`, `stop()`, `setApn()`, `setPin()`, `getStatus()`, `waitConnected()`, `isConnected()`, `getRssi()`, `getNetif()`. SIM, registration and data connection errors are logged with their cause (no SIM, PIN required or refused, registration denied by the operator with the EMM cause, no data subscription). `connect()`, `disconnect()`, `getSignalQuality()` and `sendSMS()` are removed. A background task powers the modem on when needed, registers, opens PPP and reconnects by itself. After a failed attempt the radio is turned off for 30 s, doubled each time up to 15 min. With no SIM detected, the SIM interface is reset every 10 s (`AT+CFUN=0`), so a SIM inserted while powered is seen. AT commands are logged at debug level (`esp_log_level_set("Modem", ESP_LOG_DEBUG)`).
 - OI-Core: removed `CORE_MODEM_UART`, `CORE_MODEM_PIN_TX` and `CORE_MODEM_PIN_RX` (GPIO19/20 are the native USB D-/D+). `Core::init()` now configures `CORE_MODEM_PIN_POWER_ON` as an output, low.
 
+### Bugfixes
+
+- AnalogLS: `addSensor()` (module and master side) wrote past its 4-entry pin array when given more than 4 AIns. It now returns -1.
+- AnalogLS (master side): `addSensor()` did not see a sensor refused by the module. The module sends -1 on one byte, the master read it as index 255 and created a sensor anyway. It now returns -1.
+
 ### Documentation
 
 - Added the 4G LTE modem documentation (OI-Core Full and MFF2): connection sequence, APN, SIM PIN, status, example and API. The OI-Core page and the Cloud example now refer to it.
