@@ -14,6 +14,24 @@
 #include "driver/gpio.h"
 #include "freertos/FreeRTOS.h"
 
+/**
+ * @brief Modem status, from power-up to connection. Errors are also logged (ESP_LOGE).
+ */
+enum class ModemStatus {
+    OFF,                // Not started (begin() not called, or stop())
+    NO_MODEM,           // Modem not detected on USB (power?)
+    SIM_NOT_INSERTED,   // No SIM card
+    SIM_PIN_REQUIRED,   // The SIM needs a PIN: call setPin()
+    SIM_PIN_WRONG,      // The PIN given by setPin() was refused (not retried until a new setPin())
+    SIM_PUK_REQUIRED,   // SIM blocked after too many wrong PINs: unlock it in a phone (PUK)
+    SIM_ERROR,          // Other SIM error (see logs)
+    SEARCHING,          // SIM ready, searching for a network
+    DENIED,             // Network found but registration denied by the operator (see logs for the cause)
+    NOT_REGISTERED,     // No network registration within the timeout (coverage? antenna?), retried
+    REGISTERED,         // Registered, opening the data connection (PPP)
+    CONNECTED,          // PPP up, IP address obtained
+};
+
 class Modem
 {
 public:
@@ -25,10 +43,12 @@ public:
      * until start(). The PPP netif is created immediately. The task pulses the power-on
      * line only if the modem is not enumerated on USB.
      *
-     * @param apn Access Point Name (ex: "iot.1nce.net"), up to 63 chars
+     * @param apn Access Point Name (ex: "iot.1nce.net"), up to 63 chars. NULL or "" (default):
+     * automatic, the PDP context is set with an empty APN and the network provides the
+     * default APN of the subscription at attach.
      * @return ESP_OK on success
      */
-    static esp_err_t begin(const char *apn);
+    static esp_err_t begin(const char *apn = NULL);
 
     /**
      * @brief Radio on: registration then PPP, retried until stop(). The IP is
@@ -46,9 +66,28 @@ public:
      * @brief Change the APN. Applied at once if started (PPP closed, new attach),
      * else at the next start().
      *
-     * @param apn Access Point Name, up to 63 chars
+     * @param apn Access Point Name, up to 63 chars. NULL or "": automatic (see begin())
      */
     static void setApn(const char *apn);
+
+    /**
+     * @brief Set the SIM PIN, used only if the SIM asks for it. Can be called before or after
+     * begin(). A refused PIN is never retried (the SIM blocks after 3 wrong PINs): call setPin()
+     * again with the right one.
+     *
+     * @param pin 4 to 8 digits, NULL to clear
+     */
+    static void setPin(const char *pin);
+
+    /**
+     * @brief Current status (SIM, registration, connection)
+     */
+    static ModemStatus getStatus(void);
+
+    /**
+     * @brief Status as a readable string
+     */
+    static const char *statusToString(ModemStatus status);
 
     /**
      * @brief Wait until the PPP netif got an IP address

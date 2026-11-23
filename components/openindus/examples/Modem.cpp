@@ -66,15 +66,17 @@ static void httpGet(void)
 
 void setup(void)
 {
-    /* Power on the modem (radio off), then radio on: registration and PPP in background */
-    if (core.modem.begin("iot.1nce.net") != ESP_OK) { // APN of your SIM provider
+    /* Power on the modem (radio off), then radio on: SIM, registration and PPP in background */
+    // core.modem.setPin("1234"); // Only if the SIM card has a PIN code
+    if (core.modem.begin() != ESP_OK) { // Automatic APN, or begin("iot.1nce.net") with the APN of your SIM provider
         ESP_LOGE(TAG, "Modem init failed");
         return;
     }
     core.modem.start();
 
     if (!core.modem.waitConnected(pdMS_TO_TICKS(180000))) {
-        ESP_LOGW(TAG, "Not connected yet, the modem keeps retrying");
+        ESP_LOGW(TAG, "Not connected yet (%s), the modem keeps retrying",
+                 Modem::statusToString(core.modem.getStatus()));
         return;
     }
 
