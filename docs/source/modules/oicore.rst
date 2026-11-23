@@ -10,10 +10,40 @@ Description
 The OI-Core acts as the main module, directing all other modules by sending them commands. 
 If your system has multiple modules, this is the one you need to program, and you don't have to worry about adding software to other modules.
 
-The OI-Core module comes in two versions:
+The OI-Core module comes in two packages:
 
 * OI-CoreLite: A simple but powerful control unit in a small BOI13 package.
-* OI-Core: A more advanced version with USB Host and Ethernet features in BOI23 package.
+* OI-Core: A more advanced version with Ethernet and, depending on the version, USB Host and 4G LTE features in BOI23 package.
+
+.. _Core_versions_s:
+
+The OI-Core is available in four versions:
+
+.. list-table:: OI-Core versions
+   :widths: 25 15 15 45
+   :header-rows: 1
+   :align: center
+
+   * - Version
+     - Ethernet
+     - USB Host
+     - 4G LTE modem
+   * - OI-Core Ethernet
+     - Yes
+     - No
+     - No
+   * - OI-Core No 4G
+     - Yes
+     - Yes
+     - No
+   * - OI-Core Full
+     - Yes
+     - Yes
+     - Yes, with a nano-SIM card holder
+   * - OI-Core MFF2
+     - Yes
+     - Yes
+     - Yes, with an eSIM (MFF2)
 
 **Key Features:**
 
@@ -25,7 +55,8 @@ The OI-Core module comes in two versions:
   These analog inputs are not suitable for reading low-impedance sensors but are convenient for reading power supply voltage or conditioned analog signals.
 * MicroSD card slot: Allows for convenient data storage.
 * (OI-Core only) Network connectivity: Offers Ethernet capability.
-* (OI-Core only) USB Host interface: Useful for extending system capability; you can connect various equipment such as USB sticks, cameras, joysticks, mouses, and more.
+* (OI-Core Full and MFF2 only) Cellular connectivity: Embeds a 4G LTE modem (Telit LE910Q1-WW) for internet access where no wired or Wi-Fi network is available.
+* (OI-Core No 4G, Full and MFF2 only) USB Host interface: Useful for extending system capability; you can connect various equipment such as USB sticks, cameras, joysticks, mouses, and more.
 
 
 Pinout
@@ -89,9 +120,11 @@ Below are the specifications for the OI-Core module. Click on the links in the f
    * - :ref:`µSD Card Holder <sdcard_s>`
      - 1
    * - :ref:`USB Host 2.0 <usbhost_s>`
-     - 1 (OI-Core only)
+     - 1 (OI-Core No 4G, Full and MFF2 only)
    * - :ref:`Ethernet 10BaseT/100BaseTX <ethernet_s>`
      - 1 (OI-Core only)
+   * - :ref:`4G LTE modem <modem_s>`
+     - 1 (OI-Core Full and MFF2 only)
    * - **Others**
      -
    * - :ref:`RTC <rtc_s>`

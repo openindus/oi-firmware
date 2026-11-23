@@ -17,7 +17,7 @@ whole lifecycle, so your application code stays minimal: declare the variables, 
 
 .. note::
    The cloud requires an active internet connection. On a :ref:`OI-Core<OI-Core>` module this is
-   typically provided by the cellular modem or by :ref:`Ethernet<ethernet_s>`. Make sure the
+   typically provided by the :ref:`4G modem<modem_s>` or by :ref:`Ethernet<ethernet_s>`. Make sure the
    network is up before (or shortly after) calling ``begin()``.
 
 ``begin()`` can be called without argument, in which case the default host

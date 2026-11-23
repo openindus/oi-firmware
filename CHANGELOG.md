@@ -218,6 +218,11 @@ Board which are ready to use :
 - Modem (OI-Core): replaced the UART modem driver (SARA-R4, which did not work on this board) by a driver for the Telit LE910Q1-WW over native USB (`esp_modem_usb_dte` + PPP netif). `Core::modem` is now a static object: `core.modem.begin(apn)`, `start()`, `stop()`, `setApn()`, `waitConnected()`, `isConnected()`, `getRssi()`, `getNetif()`. `connect()`, `disconnect()`, `getSignalQuality()` and `sendSMS()` are removed. A background task powers the modem on when needed, registers, opens PPP and reconnects by itself.
 - OI-Core: removed `CORE_MODEM_UART`, `CORE_MODEM_PIN_TX` and `CORE_MODEM_PIN_RX` (GPIO19/20 are the native USB D-/D+). `Core::init()` now configures `CORE_MODEM_PIN_POWER_ON` as an output, low.
 
+### Documentation
+
+- Added the 4G LTE modem documentation (OI-Core Full and MFF2): connection sequence, APN, SIM PIN, status, example and API. The OI-Core page and the Cloud example now refer to it.
+- OI-Core page: the four versions (Ethernet, No 4G, Full, MFF2) and their features (USB Host, 4G modem with nano-SIM holder or eSIM).
+
 ### Misc
 
 - `sdkconfig.ci.defaults.core`: `CONFIG_USB_HOST_CONTROL_TRANSFER_MAX_SIZE=1024`, the LE910Q1 configuration descriptor does not fit in the default 256 B.
