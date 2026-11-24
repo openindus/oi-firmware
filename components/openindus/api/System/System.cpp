@@ -33,7 +33,7 @@ int System::init(void)
     err |= Mixed::init();
 #elif defined(CONFIG_OI_RELAY_HP)
     err |= RelayHP::init();
-#elif defined(OI_ANALOG_LS)
+#elif defined(CONFIG_OI_ANALOG_LS)
     err |= AnalogLS::init();
 #elif defined(CONFIG_OI_DC)
     err |= Dc::init();
