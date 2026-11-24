@@ -27,6 +27,20 @@ idf.py flash -p /dev/ttyUSB0
 idf.py monitor -p /dev/ttyUSB0
 ```
 
+## Build the Documentation
+
+Sphinx sources are in `docs/source/` (reStructuredText), HTML output goes to `docs/build/html/`. Run from `docs/`:
+
+```bash
+cd docs
+doxygen doxygen/Doxyfile          # API XML for breathe -> docs/build/xml (only needed when public headers change)
+uv run sphinx-build -M html source build
+# without uv: .venv/Scripts/python -m sphinx -M html source build   (Windows venv)
+```
+
+- Check the output for `WARNING` lines on the pages you touched; do not add new warnings.
+- Images go in `docs/source/_static/`. Wiring diagrams are drawn in draw.io: commit the `.drawio` source with its exported PNG (`draw.io -x -f png -s 1.5 --border 10 -o file.png file.drawio`).
+
 ## Architecture Overview
 
 ```

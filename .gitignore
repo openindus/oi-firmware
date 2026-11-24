@@ -2,7 +2,7 @@
 .vscode
 .clangd
 .github
-build
+build*
 sdkconfig
 sdkconfig.old
 dependencies.lock
