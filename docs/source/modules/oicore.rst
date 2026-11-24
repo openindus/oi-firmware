@@ -82,6 +82,34 @@ The pinout is common for OI-Core and OI-CoreLite and is as follow :
 | **RS_TX** and **RS_RX** stand for RS232 configuration.
 | **A** and **B** stand for RS485.
 
+.. _Core_antennas_s:
+
+Antennas
+--------
+
+The module has up to two antenna connectors:
+
+* **Wi-Fi / Bluetooth antenna** (all versions, OI-CoreLite included): connector on the **front**, to the right of the terminal block when looking at the module from the front.
+* **4G LTE antenna** (OI-Core Full and MFF2 only): connector on the **back**, on the opposite side.
+
+Both connectors are **female SMA** connectors (Molex 73251-3460) at the edge of the board: screw on an antenna fitted with a **male SMA** connector, hand-tight.
+
+.. image:: ../_static/core_antennas.png
+    :width: 500
+    :alt: Wi-Fi and 4G antenna connection
+    :align: center
+
+|
+
+.. warning::
+    The two connectors are identical, but the antennas are not: the Wi-Fi antenna is tuned for 2.4 GHz and the 4G antenna for the LTE bands.
+    Swapping them still fits mechanically but severely reduces the range and may prevent the modem from registering on the network.
+
+    Use **SMA** antennas, not **RP-SMA** (reverse polarity) ones, which are common for Wi-Fi: an RP-SMA antenna screws on but has no center pin, so it makes no contact.
+
+.. note::
+    Wi-Fi and 4G antennas can be supplied by OpenIndus on request.
+
 Functions
 ---------
 

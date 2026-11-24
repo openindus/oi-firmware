@@ -26,7 +26,7 @@ Before using the modem:
 * **OI-Core Full**: insert a nano-SIM card in the SIM card holder,
 * **OI-Core MFF2**: the SIM is an eSIM (MFF2) soldered on the board, there is no card to insert,
 * in both cases, the SIM subscription must include **data**,
-* connect the 4G antenna.
+* connect the 4G antenna (see :ref:`Antennas<Core_antennas_s>`).
 
 Connection sequence
 -------------------
