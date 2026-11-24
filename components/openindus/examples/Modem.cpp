@@ -73,23 +73,26 @@ void setup(void)
         return;
     }
     core.modem.start();
-
-    if (!core.modem.waitConnected(pdMS_TO_TICKS(180000))) {
-        ESP_LOGW(TAG, "Not connected yet (%s), the modem keeps retrying",
-                 Modem::statusToString(core.modem.getStatus()));
-        return;
-    }
-
-    int dbm;
-    ESP_LOGI(TAG, "Connected to the 4G network");
-    if (core.modem.getRssi(&dbm)) {
-        ESP_LOGI(TAG, "Signal: %d dBm", dbm);
-    }
-
-    httpGet();
 }
 
 void loop(void)
 {
+    /* The connection may take several minutes (network search, other networks tried if denied...):
+     * waited here, without blocking setup(). One HTTP GET at each new connection. */
+    static bool wasConnected = false;
+    bool connected = core.modem.waitConnected(pdMS_TO_TICKS(60000));
+
+    if (connected && !wasConnected) {
+        int dbm;
+        ESP_LOGI(TAG, "Connected to the 4G network");
+        if (core.modem.getRssi(&dbm)) {
+            ESP_LOGI(TAG, "Signal: %d dBm", dbm);
+        }
+        httpGet();
+    } else if (!connected) {
+        ESP_LOGW(TAG, "Not connected yet (%s), the modem keeps retrying",
+                 Modem::statusToString(core.modem.getStatus()));
+    }
+    wasConnected = connected;
     delay(1000);
 }

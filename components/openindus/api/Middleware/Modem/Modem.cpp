@@ -53,6 +53,7 @@ static const char* TAG = "Modem";
 #define MODEM_GOT_IP_TIMEOUT_MS     60000
 #define MODEM_REG_TIMEOUT_MS        120000
 #define MODEM_REG_POLL_MS           2000
+#define MODEM_COPS_TIMEOUT_MS       180000  // AT+COPS=? scan, AT+COPS=0/1 (answer after the registration attempt)
 #define MODEM_BACKOFF_MIN_MS        30000   // Failed attempt: radio off this long, doubled each time...
 #define MODEM_BACKOFF_MAX_MS        900000  // ...up to this. Reset by a connection, setApn() or setPin()
 #define MODEM_END_TIMEOUT_MS        60000   // end(): max time for the task to stop (PPP close can take 30 s)
@@ -813,16 +814,113 @@ static bool _getCereg(DCE *dce, int *stat, int *cause, std::string &err)
 }
 
 /**
- * @brief Poll +CEREG until registered (home or roaming), timeout, USB gone, stop(), setApn() or setPin().
- * Each new state is logged once, errors with their cause.
+ * @brief Reject causes after which the SIM is invalid for LTE until the next radio off/on
+ * (3GPP TS 24.301 5.5.1.2.5): the modem does not retry by itself, waiting is useless.
+ * For the other causes (ex: #17 network failure, #22 congestion, #11/#13/#15 PLMN or area not allowed)
+ * the modem retries, and another network may accept the SIM.
  */
-static bool _waitRegistered(DCE *dce, uint32_t timeout_ms)
+static bool _isPermanentReject(int cause)
+{
+    switch (cause) {
+    case 2: case 3: case 5: case 6: case 7: case 8:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/* Manual network selection, when the networks picked by the automatic selection deny the registration
+ * (ex: roaming SIM without agreement with this network). Only used by the modem task. */
+static std::vector<std::string> _plmnsToTry;    // Networks still to try (numeric, ex: "20801")
+static std::string _plmnManual;                 // Network selected by hand, "" = automatic selection
+static bool _copsManual = false;                // The modem may be in manual selection: AT+COPS=0 needed
+static int _rejectCause = -1;                   // Last reject cause seen by _waitRegistered(), -1 = none
+
+/**
+ * @brief Operator the modem is trying (AT+COPS?), "" if none
+ */
+static std::string _operatorText(DCE *dce)
+{
+    std::string op;
+    int act = -1;
+    if (dce->get_operator_name(op, act) != command_result::OK) {
+        return "";
+    }
+    return op;
+}
+
+/**
+ * @brief Scan the networks in range (AT+COPS=?, up to 3 min) and log each one with its state.
+ * +COPS: (<stat>,"<long>","<short>","<numeric>"[,<AcT>]),...,,(<modes>),(<formats>)
+ *
+ * @return LTE networks to try by hand (numeric): neither the current one (the one denying) nor forbidden
+ */
+static std::vector<std::string> _scanOperators(DCE *dce)
+{
+    std::vector<std::string> plmns;
+    static const char *const statStr[] = { "unknown", "available", "current", "forbidden" };
+    std::string out;
+    ESP_LOGI(TAG, "Scanning the networks in range (up to 3 min)...");
+    command_result res = _at(dce, "AT+COPS=?", out, MODEM_COPS_TIMEOUT_MS);
+    if (res != command_result::OK) {
+        ESP_LOGW(TAG, "Network scan failed: %s", _errorText(res, out).c_str());
+        return plmns;
+    }
+    int count = 0;
+    size_t pos = 0;
+    while ((pos = out.find('(', pos)) != std::string::npos) {
+        size_t end = out.find(')', pos);
+        if (end == std::string::npos) {
+            break;
+        }
+        std::string group = out.substr(pos + 1, end - pos - 1);
+        pos = end + 1;
+        if (group.find('"') == std::string::npos) {
+            continue;   // Trailing ranges of supported modes and formats
+        }
+        std::vector<std::string> quoted;
+        size_t q = 0;
+        while ((q = group.find('"', q)) != std::string::npos) {
+            size_t q2 = group.find('"', q + 1);
+            if (q2 == std::string::npos) {
+                break;
+            }
+            quoted.push_back(group.substr(q + 1, q2 - q - 1));
+            q = q2 + 1;
+        }
+        int stat = atoi(group.c_str());
+        size_t lastComma = group.rfind(',');
+        int act = (lastComma != std::string::npos && group.find('"', lastComma) == std::string::npos)
+                  ? atoi(group.c_str() + lastComma + 1) : -1;
+        ESP_LOGI(TAG, "  %-16s %-6s AcT %d: %s", quoted.empty() ? "?" : quoted[0].c_str(),
+                 (quoted.size() >= 3) ? quoted[2].c_str() : "?", act,
+                 (stat >= 0 && stat <= 3) ? statStr[stat] : "?");
+        count++;
+        if (quoted.size() >= 3 && !quoted[2].empty() && stat != 2 && stat != 3 && (act == 7 || act < 0)) {
+            plmns.push_back(quoted[2]);
+        }
+    }
+    if (count == 0) {
+        ESP_LOGW(TAG, "No network in range: %s", _oneLine(out).c_str());
+    }
+    return plmns;
+}
+
+/**
+ * @brief Poll +CEREG until registered (home or roaming), timeout, USB gone, stop(), setApn() or setPin().
+ * Each new state is logged once, errors with their cause. The last reject cause is kept in _rejectCause.
+ *
+ * @param manual Network selected by hand: a reject ends the wait (the modem stays on this network)
+ */
+static bool _waitRegistered(DCE *dce, uint32_t timeout_ms, bool manual)
 {
     int last = -2;
+    int lastCause = -2;
     int stat = -1;
     int cause = -1;
     std::string err;
 
+    _rejectCause = -1;
     _setStatus(ModemStatus::SEARCHING);
     for (uint32_t t = 0; t < timeout_ms; t += MODEM_REG_POLL_MS) {
         if (xEventGroupGetBits(_events) & (USB_GONE_BIT | WAKE_BIT)) {
@@ -832,6 +930,9 @@ static bool _waitRegistered(DCE *dce, uint32_t timeout_ms)
         if (stat == CEREG_HOME || stat == CEREG_ROAMING) {
             return true;
         }
+        if (stat == CEREG_DENIED && cause != lastCause) {
+            last = -2;  // Logged again if the modem is rejected with another cause (ex: by another network)
+        }
         if (stat != last) {
             int prev = last;
             last = stat;
@@ -839,14 +940,23 @@ static bool _waitRegistered(DCE *dce, uint32_t timeout_ms)
                 ESP_LOGW(TAG, "Cannot read the registration state: %s", err.c_str());
             } else if (stat == CEREG_DENIED) {
                 _setStatus(ModemStatus::DENIED);
+                lastCause = cause;
+                _rejectCause = cause;
+                std::string op = _operatorText(dce);
+                std::string by = op.empty() ? "" : " ('" + op + "')";
                 if (cause >= 0) {
-                    ESP_LOGE(TAG, "Network found but registration denied by the operator: cause %d, %s",
-                             cause, _emmCauseStr(cause));
+                    ESP_LOGE(TAG, "Network found but registration denied by the operator%s: cause %d, %s",
+                             by.c_str(), cause, _emmCauseStr(cause));
                 } else {
-                    ESP_LOGE(TAG, "Network found but registration denied by the operator: %s",
-                             _getCeer(dce).c_str());
+                    ESP_LOGE(TAG, "Network found but registration denied by the operator%s: %s",
+                             by.c_str(), _getCeer(dce).c_str());
                 }
-                return false;   // The modem does not retry by itself: next attempt after the backoff
+                if (manual || cause < 0 || _isPermanentReject(cause)) {
+                    return false;   // Next network, or next attempt after the backoff
+                }
+                /* Temporary reject: the modem retries and may select another network by itself. Turning
+                 * the radio off now would reset its attempt counter and keep it on the same network. */
+                ESP_LOGW(TAG, "The modem retries and may try another network");
             } else if (stat == CEREG_SEARCHING) {
                 _setStatus(ModemStatus::SEARCHING);
                 ESP_LOGI(TAG, "Searching for a network...");
@@ -857,6 +967,7 @@ static bool _waitRegistered(DCE *dce, uint32_t timeout_ms)
                 int ceerCause = _emmCauseFromCeer(ceer);
                 if (ceerCause >= 0 && prev == CEREG_SEARCHING) {   // Else may be the error of a previous attempt
                     _setStatus(ModemStatus::DENIED);
+                    _rejectCause = ceerCause;
                     ESP_LOGE(TAG, "Network found but registration denied by the operator: cause %d, %s",
                              ceerCause, _emmCauseStr(ceerCause));
                     return false;
@@ -873,7 +984,7 @@ static bool _waitRegistered(DCE *dce, uint32_t timeout_ms)
     }
 
     if (stat == CEREG_DENIED) {
-        ESP_LOGE(TAG, "Not registered after %d s: denied by the operator, retrying", MODEM_REG_TIMEOUT_MS / 1000);
+        ESP_LOGE(TAG, "Not registered after %d s: denied by the operator", MODEM_REG_TIMEOUT_MS / 1000);
     } else {
         _setStatus(ModemStatus::NOT_REGISTERED);
         std::string ceer = _getCeer(dce);
@@ -884,7 +995,39 @@ static bool _waitRegistered(DCE *dce, uint32_t timeout_ms)
 }
 
 /**
+ * @brief Registration denied: choose the next network to select by hand.
+ * After a deny with the automatic selection, scans the networks in range and tries them one by one.
+ * Once all of them denied, back to the automatic selection (and a new scan at the next deny).
+ *
+ * @return true if there is a network to try now, false to wait for the backoff
+ */
+static bool _nextNetwork(DCE *dce)
+{
+    if (_rejectCause >= 0 && _isPermanentReject(_rejectCause)) {
+        return false;   // SIM invalid for LTE: another network would deny it too
+    }
+    if (_plmnManual.empty()) {
+        _plmnsToTry = _scanOperators(dce);
+        if (_plmnsToTry.empty()) {
+            ESP_LOGW(TAG, "No other network to try");
+            return false;
+        }
+    }
+    if (_plmnsToTry.empty()) {
+        ESP_LOGE(TAG, "All networks in range denied the registration (SIM not activated or no roaming "
+                 "agreement?), back to automatic selection");
+        _plmnManual.clear();
+        return false;
+    }
+    _plmnManual = _plmnsToTry.front();
+    _plmnsToTry.erase(_plmnsToTry.begin());
+    ESP_LOGW(TAG, "Trying network %s", _plmnManual.c_str());
+    return true;
+}
+
+/**
  * @brief Set the APN, remove other PDP contexts and force a new LTE attach
+ * (on the network selected by hand if any, else with the automatic selection)
  */
 static void _configureNetwork(DCE *dce)
 {
@@ -911,6 +1054,17 @@ static void _configureNetwork(DCE *dce)
     _atCheck(dce, "AT+CFUN=4");
     vTaskDelay(pdMS_TO_TICKS(2000));
     _atCheck(dce, "AT+CFUN=1");
+
+    /* Network selection. AT+COPS=1 answers after the registration attempt: its error (ex: the network
+     * denies) is only logged at debug level, the state is then read by _waitRegistered(). */
+    if (!_plmnManual.empty()) {
+        std::string cmd = "AT+COPS=1,2,\"" + _plmnManual + "\",7";
+        _at(dce, cmd.c_str(), out, MODEM_COPS_TIMEOUT_MS);
+        _copsManual = true;
+    } else if (_copsManual) {
+        _at(dce, "AT+COPS=0", out, MODEM_COPS_TIMEOUT_MS);
+        _copsManual = false;
+    }
 }
 
 /**
@@ -924,6 +1078,11 @@ static void _setupModem(DCE *dce)
     if (_at(dce, "AT+CEREG=3", out) != command_result::OK) {   // Registration state with reject cause
         _atCheck(dce, "AT+CEREG=2");
     }
+    /* Back to the automatic network selection: a manual one may be stored by the modem */
+    _plmnManual.clear();
+    _plmnsToTry.clear();
+    _copsManual = true;     // AT+COPS=0 sent by the next _configureNetwork()
+
     /* Status LED: GPIO1 in alternate function, then LED mode 12 */
     _atCheck(dce, "AT#GPIO=1,0,2");
     _atCheck(dce, "AT#SLED=12");
@@ -1083,8 +1242,11 @@ void Modem::_task(void *arg)
                 radioOn = true;
             }
 
-            if (!_waitRegistered(dce.get(), MODEM_REG_TIMEOUT_MS)) {
+            if (!_waitRegistered(dce.get(), MODEM_REG_TIMEOUT_MS, !_plmnManual.empty())) {
                 if (!(xEventGroupGetBits(_events) & (USB_GONE_BIT | WAKE_BIT))) {
+                    if (Modem::getStatus() == ModemStatus::DENIED && _nextNetwork(dce.get())) {
+                        continue;   // Another network at once (selected by _configureNetwork())
+                    }
                     _backoff(dce.get(), &radioOn, &backoffMs);  // Timeout (logged with its cause)
                 }
                 continue;
