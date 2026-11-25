@@ -23,6 +23,7 @@ Functions list
    ethernet.rst
    wifi.rst
    bluetooth.rst
+   modem.rst
    sdcard.rst
    usbhost.rst
    rtc.rst

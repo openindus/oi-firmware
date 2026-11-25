@@ -54,6 +54,12 @@ std::vector<Sensor *> AnalogInputsLS::sensors;
 
 int AnalogInputsLS::addSensor(Sensor_Type_e type, std::vector<AIn_Num_t> ainPins)
 {
+    const size_t maxPins = std::tuple_size<decltype(Sensor_Pinout_s::ainPins)>::value;
+    if (ainPins.size() > maxPins) {
+        ESP_LOGE(TAG, "Too many AINs (%u), %u max.", (unsigned)ainPins.size(), (unsigned)maxPins);
+        return -1;
+    }
+
     if (!std::all_of(ainPins.begin(), ainPins.end(), [](AIn_Num_t aIn) {
         return (aIn >= AIN_A_P && aIn < AIN_MAX) || aIn == AIN_NULL;
     })) {

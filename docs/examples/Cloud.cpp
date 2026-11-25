@@ -24,10 +24,10 @@ void setup(void)
 {
     printf("Hello OpenIndus!\n");
 
-    /* 1. Bring up network connectivity (cellular / PPP) */
-    core.modem = new Modem();
-    core.modem->begin("TM"); // APN of your SIM provider
-    core.modem->connect();
+    /* 1. Bring up network connectivity (4G modem / PPP) */
+    core.modem.begin(); // Automatic APN, or begin("your.apn") with the APN of your SIM provider
+    core.modem.start();
+    core.modem.waitConnected(portMAX_DELAY);
 
     /* 2. React to values pushed from the cloud */
     setpoint.onReceive([](const float &value) {

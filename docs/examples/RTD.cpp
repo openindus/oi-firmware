@@ -12,6 +12,9 @@ void setup(void)
     // Add a two wire PT1000
     analogls.addSensor(RTD_PT1000, {AIN_A_P, AIN_A_N});
 
+    // Four wire PT100: the two wires of one end on EANA1+/EANA1-, the two wires of the other end on EANA2+/EANA2-
+    // analogls.addSensor(RTD_PT100, {AIN_A_P, AIN_A_N, AIN_B_P, AIN_B_N});
+
     // Set acquisition time to 50ms --> adc will sample input during 50ms and return a filtered value
     analogls.sensors[0]->setAcquisitionTime(SAMPLE_50_MS);
 

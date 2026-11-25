@@ -50,7 +50,7 @@ i2c_master_bus_handle_t Core::_i2cBusHandle = NULL;
 CAN Core::can(CORE_SPI_USER_HOST, CORE_PIN_CAN_SPI_CS, CORE_PIN_CAN_INTERRUPT);
 RS Core::rs(CORE_SPI_USER_HOST, CORE_PIN_RS_SPI_CS, CORE_PIN_RS_INTERRUPT);
 RTClock Core::rtc(&Core::_i2cBusHandle, CORE_I2C_RTC_ADDRESS, CORE_PIN_RTC_INTERRUPT);
-Modem *Core::modem = NULL;
+Modem Core::modem;
 
 int Core::init(void)
 {
@@ -187,7 +187,14 @@ int Core::init(void)
      * 
      */
     ESP_LOGI(TAG, "Initializes the modem");
-    Modem::setHwConfig(CORE_MODEM_UART, CORE_MODEM_PIN_TX, CORE_MODEM_PIN_RX, CORE_MODEM_PIN_POWER_ON);
+    err |= gpio_set_level(CORE_MODEM_PIN_POWER_ON, 0); // Set level before setting to output: a high level powers the modem on/off
+    gpioConfig.mode = GPIO_MODE_OUTPUT;
+    gpioConfig.pull_up_en = GPIO_PULLUP_DISABLE;
+    gpioConfig.pull_down_en = GPIO_PULLDOWN_DISABLE;
+    gpioConfig.intr_type = GPIO_INTR_DISABLE;
+    gpioConfig.pin_bit_mask = (1ULL << CORE_MODEM_PIN_POWER_ON);
+    err |= gpio_config(&gpioConfig);
+    Modem::setHwConfig(CORE_MODEM_PIN_POWER_ON);
     
     /**
      * @brief DIN, DOUT, AIN Init

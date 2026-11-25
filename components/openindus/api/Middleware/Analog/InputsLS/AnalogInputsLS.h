@@ -28,8 +28,10 @@ public:
     /**
      * @brief Add a new sensor
      * 
-     * @param type [RAW_SENSOR; RTD_TWO_WIRE; RTD_THREE_WIRE; THERMOCOUPLE[B|E|J|K|N|R|S|T]; STRAIN_GAUGE]
-     * @param ainPins a vector that contains the pins set by the user
+     * @param type [RAW_SENSOR; RTD_PT100; RTD_PT1000; THERMOCOUPLE[B|E|J|K|N|R|S|T]; STRAIN_GAUGE]
+     * @param ainPins a vector that contains the pins set by the user.
+     *        RTD: 2 wires {EXC+, EXC-}, 3 wires {EXC+, SENSE, EXC-}, 4 wires {EXC+, SENSE+, SENSE-, EXC-}
+     *        (EXC+ is a positive AIn, EXC- a negative AIn)
      * @return int the index of the added element (first call to this function will return 0, second call 1, ...).
      *         return -1 in case of error
      */

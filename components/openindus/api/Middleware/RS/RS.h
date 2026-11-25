@@ -9,6 +9,7 @@
 #pragma once
 
 #include <stdint.h>
+#include <climits>
 #include "sc16is750/sc16is750.h"
 
 /**

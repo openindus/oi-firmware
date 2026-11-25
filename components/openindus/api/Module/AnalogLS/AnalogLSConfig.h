@@ -8,7 +8,7 @@
 
 #pragma once
 
-#if defined(OI_ANALOG_LS)
+#if defined(CONFIG_OI_ANALOG_LS)
 
 /* SPI */
 #define ANALOG_LS_SPI_HOST              SPI2_HOST

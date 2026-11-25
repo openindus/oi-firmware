@@ -189,6 +189,11 @@ int AnalogInputsLSCmd::addSensor(Sensor_Type_e type, const std::vector<AIn_Num_t
     std::array<AIn_Num_t, 4> aInsArray = {AIN_NULL, AIN_NULL, AIN_NULL, AIN_NULL};
 
     /* Verify aIns validity */
+    if (aIns.size() > aInsArray.size()) {
+        ESP_LOGE(TAG, "Too many AINs (%u), %u max.", (unsigned)aIns.size(), (unsigned)aInsArray.size());
+        return -1;
+    }
+
     if (!std::all_of(aIns.begin(), aIns.end(), [](AIn_Num_t aIn) {
         return (aIn >= AIN_A_P && aIn < AIN_MAX) || aIn == AIN_NULL;
     })) {
@@ -212,8 +217,9 @@ int AnalogInputsLSCmd::addSensor(Sensor_Type_e type, const std::vector<AIn_Num_t
     }
 
     /* Create new instance of sensor and return sensor index */
-    if (_module->runCallback(msgBytes) == 0) {
-        index = static_cast<int>(msgBytes[1]);
+    /* The module sends its index on one byte: -1 (error) is received as 0xFF */
+    if ((_module->runCallback(msgBytes) == 0) && (msgBytes.size() >= 2)) {
+        index = static_cast<int8_t>(msgBytes[1]);
     }
 
     GenericSensorCmd *sensor_ptr = NULL;
