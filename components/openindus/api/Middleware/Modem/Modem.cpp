@@ -41,6 +41,14 @@ static const char* TAG = "Modem";
 #define MODEM_USB_PID               0x7020
 #define MODEM_USB_INTF              2
 
+/* Tasks. The CDC-ACM driver task must preempt the modem task, on the same core: cdc_acm_host_close()
+ * (DTE destroyed) flushes the IN endpoints then releases the interfaces at once, which fails and aborts
+ * (ESP_ERROR_CHECK, ESP_ERR_INVALID_STATE) if the driver task has not yet handled the flushed transfers. */
+#define MODEM_TASK_CORE             0
+#define MODEM_TASK_PRIO             5
+#define MODEM_CDC_TASK_PRIO         (MODEM_TASK_PRIO + 1)
+#define MODEM_USB_TASK_PRIO         (MODEM_TASK_PRIO + 1)
+
 #define MODEM_USB_PRESENT_MS        5000    // Modem already on: enumerated within this after USB Host install
 #define MODEM_USB_BOOT_MS           30000   // After a power-on pulse: wait this long before another
 #define MODEM_USB_POLL_MS           100
@@ -193,13 +201,14 @@ esp_err_t Modem::begin(const char *apn)
     }
     _usbInstalled = true;
     _usbQuit = false;
-    if (xTaskCreatePinnedToCore(_usbHostTask, "usb_host", 4096, NULL, 6, &_usbTaskHandle, 0) != pdPASS) {
+    if (xTaskCreatePinnedToCore(_usbHostTask, "usb_host", 4096, NULL, MODEM_USB_TASK_PRIO, &_usbTaskHandle,
+                                MODEM_TASK_CORE) != pdPASS) {
         _usbTaskHandle = NULL;
         _teardown();
         return ESP_ERR_NO_MEM;
     }
 
-    if (xTaskCreate(_task, "modem", 6144, NULL, 5, &_taskHandle) != pdPASS) {
+    if (xTaskCreatePinnedToCore(_task, "modem", 6144, NULL, MODEM_TASK_PRIO, &_taskHandle, MODEM_TASK_CORE) != pdPASS) {
         _taskHandle = NULL;
         _teardown();
         return ESP_ERR_NO_MEM;
@@ -233,6 +242,22 @@ esp_err_t Modem::_teardown(void)
             return ESP_ERR_TIMEOUT;
         }
         _taskHandle = NULL;
+    }
+
+    /* Root port off while the USB Host task still runs, so that the modem's disconnection is handled
+     * now. Otherwise usb_host_uninstall() powers the port off itself with the modem still attached, and the
+     * disconnection interrupt arrives once the library is half uninstalled (crash in proc_req_callback()).
+     * Done before the CDC-ACM uninstall: the device must still be known when its disconnection is handled.
+     * Only the USB link is cut, the modem stays powered. */
+    if (_usbTaskHandle != NULL && usb_host_lib_set_root_port_power(false) == ESP_OK) {
+        for (uint32_t t = 0; t < MODEM_USB_END_TIMEOUT_MS; t += MODEM_USB_POLL_MS) {
+            uint8_t addrs[4];
+            int num = 0;
+            if (usb_host_device_addr_list_fill(sizeof(addrs), addrs, &num) != ESP_OK || num == 0) {
+                break;
+            }
+            vTaskDelay(pdMS_TO_TICKS(MODEM_USB_POLL_MS));
+        }
     }
 
     /* CDC-ACM driver: installed by esp_modem with the first DTE, never removed by it */
@@ -405,14 +430,13 @@ void Modem::_usbHostTask(void *arg)
         }
     }
 
-    /* end(): free the devices so that usb_host_uninstall() succeeds */
-    if (usb_host_device_free_all() == ESP_ERR_NOT_FINISHED) {
-        for (int i = 0; i < 20; i++) {
-            uint32_t flags = 0;
-            usb_host_lib_handle_events(pdMS_TO_TICKS(100), &flags);
-            if (flags & USB_HOST_LIB_EVENT_FLAGS_ALL_FREE) {
-                break;
-            }
+    /* end(): free the devices (if the root port could not be powered off) and handle the pending events
+     * (port recovery after the disconnection...) so that usb_host_uninstall() succeeds */
+    usb_host_device_free_all();
+    for (int i = 0; i < 20; i++) {
+        uint32_t flags = 0;
+        if (usb_host_lib_handle_events(pdMS_TO_TICKS(100), &flags) == ESP_ERR_TIMEOUT) {
+            break;  // Nothing left to handle
         }
     }
     xEventGroupSetBits(_events, USB_TASK_DONE_BIT);
@@ -1129,7 +1153,9 @@ void Modem::_task(void *arg)
 {
     struct esp_modem_usb_term_config usb_config = ESP_MODEM_DEFAULT_USB_CONFIG(MODEM_USB_VID, MODEM_USB_PID, MODEM_USB_INTF);
     usb_config.install_usb_host = false;    // Done by begin()
-    const esp_modem_dte_config_t dte_config = ESP_MODEM_DTE_DEFAULT_USB_CONFIG(usb_config);
+    usb_config.xCoreID = MODEM_TASK_CORE;   // CDC-ACM driver task
+    esp_modem_dte_config_t dte_config = ESP_MODEM_DTE_DEFAULT_USB_CONFIG(usb_config);
+    dte_config.task_priority = MODEM_CDC_TASK_PRIO;
     esp_modem_dce_config_t dce_config = ESP_MODEM_DCE_DEFAULT_CONFIG(_apn);
     uint32_t backoffMs = MODEM_BACKOFF_MIN_MS;
 
