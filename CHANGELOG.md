@@ -205,13 +205,7 @@ Board which are ready to use :
 - CI: binaries are published over SSH and kept as job artifacts, and the runner is cleaned at the end of each job.
 - CI: `check:version` checks `version.txt` against the last tag and every reference to the version (README, component manifest, CHANGELOG; the minor version for the documentation).
 
-# v2.2.2
-
-### Bugfixes
-
-- RTClock: `setTime()` hung forever on a Sunday. `DateTime::dayOfWeek()` returns 0..6 (0 = Sunday) while the M41T62 expects 1..7, so the driver assert looped in `M41T62_assert_failed()`. Sunday is now written as 7.
-
-# Unreleased
+# v2.3.0
 
 ### Breaking changes
 
@@ -224,8 +218,11 @@ Board which are ready to use :
 
 ### Bugfixes
 
+- RTClock: `setTime()` hung forever on a Sunday. `DateTime::dayOfWeek()` returns 0..6 (0 = Sunday) while the M41T62 expects 1..7, so the driver assert looped in `M41T62_assert_failed()`. Sunday is now written as 7.
+- AnalogLS: the firmware of the module tested `OI_ANALOG_LS` instead of `CONFIG_OI_ANALOG_LS`, so `System::init()` never called `AnalogLS::init()` and the USB console prompt was not "AnalogLS".
 - AnalogLS: `addSensor()` (module and master side) wrote past its 4-entry pin array when given more than 4 AIns. It now returns -1.
 - AnalogLS (master side): `addSensor()` did not see a sensor refused by the module. The module sends -1 on one byte, the master read it as index 255 and created a sensor anyway. It now returns -1.
+- RS (OI-Core): `read(buffer, size)` returned `size` even when fewer bytes were received, and `read()` returned an undefined value when nothing was received. `read(buffer, size)` now returns the number of bytes read, and `read()` returns -1 when nothing was received.
 
 ### Documentation
 
@@ -236,4 +233,4 @@ Board which are ready to use :
 ### Misc
 
 - `sdkconfig.ci.defaults.core`: `CONFIG_USB_HOST_CONTROL_TRANSFER_MAX_SIZE=1024`, the LE910Q1 configuration descriptor does not fit in the default 256 B.
-- The documentation moved to the oi-docs repository, with its history. A release of the firmware triggers its publication (`latest/` and `vX.Y.Z/`), and `check:version` no longer checks it.
+- The documentation moved to the oi-docs repository. A release of the firmware triggers its publication (`latest/` and `vX.Y.Z/`), and `check:version` no longer checks it.
