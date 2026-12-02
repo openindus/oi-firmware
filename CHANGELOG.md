@@ -234,3 +234,10 @@ Board which are ready to use :
 
 - `sdkconfig.ci.defaults.core`: `CONFIG_USB_HOST_CONTROL_TRANSFER_MAX_SIZE=1024`, the LE910Q1 configuration descriptor does not fit in the default 256 B.
 - The documentation moved to the oi-docs repository. A release of the firmware triggers its publication (`latest/` and `vX.Y.Z/`), and `check:version` no longer checks it.
+
+# v2.3.1
+
+### Misc
+
+- Claude Code: `CLAUDE.md` instead of `AGENTS.md`, rules per language in `.claude/rules/` (C, C++, ESP-IDF, Python, GitLab CI), and a `release` skill (`/release vX.Y.Z`) for the release workflow.
+- Repository clean-up (#266): Python scripts in `tools/`, run with uv (`tools/build_examples.py` instead of `build_examples.sh`, `tools/check_version.py`). Module configurations in `configs/`. Tests in `tests/`, run with uv (`pyproject.toml` instead of the Makefile and `requirements.txt`). `Dockerfile`, `Makefile`, `toolchain.cmake` and `.clang-format` removed. CI comments in English.
