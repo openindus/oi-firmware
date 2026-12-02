@@ -31,6 +31,10 @@ idf.py monitor -p /dev/ttyUSB0
 
 The documentation is in the `openindus/oi-soft/oi-docs` repository, published on [openindus.com](https://openindus.com/oi-content/doc/index.html). It builds the API reference from the public headers of `components/openindus/api/` (its `doxygen/Doxyfile`) and its examples with `build_examples.sh`: a new public class must be added to that Doxyfile, and an API change must update its examples.
 
+## Release
+
+Follow the `release` skill ([`.claude/skills/release/SKILL.md`](.claude/skills/release/SKILL.md), `/release vX.Y.Z` in Claude Code): a `release-vX.Y.Z` branch merged into `main`, `develop` rebased on `main`, then the tag `vX.Y.Z`, which publishes the binaries, the library and the documentation.
+
 ## Architecture Overview
 
 ```
