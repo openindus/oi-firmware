@@ -15,7 +15,7 @@
 #include "AnalogInputsLSCmdHandler.h"
 #include "AnalogInputsLSCmd.h"
 
-#if (OI_ANALOG_LS)
+#if defined(CONFIG_OI_ANALOG_LS)
 
 class AnalogLS:
     public Module,

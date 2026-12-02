@@ -443,7 +443,7 @@ typedef struct
 /**Read bytes from the internal queue.
 
  *
- *   @return -1 if queue is empty, the number of character specified by len otherwise
+ *   @return the number of characters copied into data (at most len, 0 if the queue is empty)
  */
 int SC16IS750_queue_read_bytes(uint8_t *data, int len);
 

@@ -8,7 +8,7 @@
 
 #include "AnalogLS.h"
 
-#if defined(OI_ANALOG_LS)
+#if defined(CONFIG_OI_ANALOG_LS)
 
 static const char TAG[] = "AnalogLS";
 
@@ -34,19 +34,18 @@ int AnalogLS::init(void)
         .data5_io_num = -1,
         .data6_io_num = -1,
         .data7_io_num = -1,
+        .data_io_default_level = false,
         .max_transfer_sz = 0,
         .flags = 0,
+        .isr_cpu_id = ESP_INTR_CPU_AFFINITY_AUTO,
         .intr_flags = 0
     };
     ret |= spi_bus_initialize(ANALOG_LS_SPI_HOST, &spiConfig, SPI_DMA_CH_AUTO);
 
-    /**
-     * @brief I2C init - IOExpander + RTC
-     * 
-     */
-    ESP_LOGI(TAG, "Initializes the bus I2C (I2C_NUM_%u)", CORE_I2C_PORT_NUM);
+    /* I2C init - Thermometer */
+    ESP_LOGI(TAG, "Initializes the bus I2C (I2C_NUM_%u)", ANALOG_LS_I2C_PORT_NUM);
     ESP_LOGI(TAG, "SDA: GPIO_NUM_%u | SCL: GPIO_NUM_%u",
-        CORE_PIN_I2C_SDA, CORE_PIN_I2C_SCL);
+        ANALOG_LS_I2C_PIN_SDA, ANALOG_LS_I2C_PIN_SCL);
 
     i2c_master_bus_config_t i2cBusConfig = {
         .i2c_port = ANALOG_LS_I2C_PORT_NUM,
@@ -64,17 +63,14 @@ int AnalogLS::init(void)
     ESP_ERROR_CHECK(i2c_new_master_bus(&i2cBusConfig, &_i2cBusHandle));
 
     /* Initialize analog inputs low signal */
-    _adc = new ADS114S0X {
-        .device = NULL,
-        .config = {
-            .host_id = ANALOG_LS_SPI_HOST,
-            .sclk_freq = ANALOG_LS_ADC_SPI_FREQ,
-            .start_sync = ANALOG_LS_ADC_PIN_START_SYNC,
-            .reset = ANALOG_LS_ADC_PIN_RESET,
-            .cs = ANALOG_LS_ADC_PIN_CS,
-            .drdy = ANALOG_LS_ADC_PIN_DRDY
-        }
-    };
+    _adc = new ADS114S0X(NULL, {
+        .host_id = ANALOG_LS_SPI_HOST,
+        .sclk_freq = ANALOG_LS_ADC_SPI_FREQ,
+        .start_sync = ANALOG_LS_ADC_PIN_START_SYNC,
+        .reset = ANALOG_LS_ADC_PIN_RESET,
+        .cs = ANALOG_LS_ADC_PIN_CS,
+        .drdy = ANALOG_LS_ADC_PIN_DRDY
+    });
 
     _highSideMux = new Multiplexer {
         {ANALOG_LS_MUX_PIN_HS1_A0, ANALOG_LS_MUX_PIN_HS1_A1, ANALOG_LS_MUX_PIN_HS1_A2},
@@ -87,7 +83,7 @@ int AnalogLS::init(void)
     );
 
     /* Initialize digital temperature sensor */
-    ret |= STDS75_init(_i2cBusHandle, ANALOG_LS_THERM_I2C_ADDR, ANALOG_LS_THERM_PIN_OS_INT);
+    ret |= STDS75_init(&_i2cBusHandle,ANALOG_LS_THERM_I2C_ADDR, ANALOG_LS_THERM_PIN_OS_INT);
 
     ret |= AnalogInputsLS::_init();
 

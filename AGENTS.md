@@ -27,6 +27,10 @@ idf.py flash -p /dev/ttyUSB0
 idf.py monitor -p /dev/ttyUSB0
 ```
 
+## Documentation
+
+The documentation is in the `openindus/oi-soft/oi-docs` repository, published on [openindus.com](https://openindus.com/oi-content/doc/index.html). It builds the API reference from the public headers of `components/openindus/api/` (its `doxygen/Doxyfile`) and its examples with `build_examples.sh`: a new public class must be added to that Doxyfile, and an API change must update its examples.
+
 ## Architecture Overview
 
 ```
@@ -82,7 +86,6 @@ if (ret != ESP_OK) {
 | `main/` | Main application entry point (`main.cpp`) |
 | `components/openindus/` | OpenIndus APIs and drivers |
 | `components/arduino/` | Arduino core and libraries |
-| `docs/` | Documentation (see [`docs/README.md`](docs/README.md)) |
 | `test/` | Functional tests (see [`test/README.md`](test/README.md)) |
 
 ## Related Documentation

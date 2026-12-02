@@ -90,7 +90,6 @@ set(COMPONENT_SRCS
     "api/Middleware/Board/Board.cpp"
     "api/Middleware/Board/BoardCLI.cpp"
     "api/Middleware/Modem/Modem.cpp"
-    "api/Middleware/Modem/Modem_private.cpp"
 
     "api/Cloud/Cloud.cpp"
     "api/Cloud/CloudProvisioning.cpp"
@@ -187,7 +186,7 @@ set(COMPONENT_INCLUDE_DIRS
 )
 
 set(COMPONENT_PRIV_REQUIRES
-    ""
+    "usb"
 )
 
 set(COMPONENT_REQUIRES

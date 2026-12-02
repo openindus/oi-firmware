@@ -64,7 +64,8 @@ void RTClock::setTime(DateTime datetime)
     date.Year = datetime.year() - 2000;
     date.Month = datetime.month();
     date.DayMonth = datetime.day();
-    date.DayWeek = datetime.dayOfWeek();
+    // dayOfWeek() returns 0..6 (0 = Sunday) but the M41T62 expects 1..7 (asserted)
+    date.DayWeek = (datetime.dayOfWeek() == 0) ? 7 : datetime.dayOfWeek();
     time.Hours = datetime.hour();
     time.Minutes = datetime.minute();
     time.Seconds = datetime.second();

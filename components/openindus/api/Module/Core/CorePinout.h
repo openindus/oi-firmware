@@ -63,10 +63,7 @@
 /* SDCard pins */
 #define CORE_PIN_SD_SPI_CS              GPIO_NUM_47
 
-/* 4G pins */
-#define CORE_MODEM_UART                 UART_NUM_2
-#define CORE_MODEM_PIN_TX               GPIO_NUM_19
-#define CORE_MODEM_PIN_RX               GPIO_NUM_20
+/* 4G pins (modem data over native USB: GPIO19 = D-, GPIO20 = D+) */
 #define CORE_MODEM_PIN_POWER_ON         GPIO_NUM_21
 #define CORE_MODEM_PIN_RESET            IOEX_NUM_23
 

@@ -120,8 +120,8 @@ static int _registerAddSensorCmd(void)
     _AddSensorCmdArgs.sensorType = arg_int1(NULL, NULL, "<sensorType>", "Sensor type");
     _AddSensorCmdArgs.inputP = arg_int1(NULL, NULL, "<inputP>", "Positive ADC input (AINp)");
     _AddSensorCmdArgs.inputN = arg_int1(NULL, NULL, "<inputN>", "Negative ADC input (AINn)");
-    _AddSensorCmdArgs.additionnalPin1 = arg_int0(NULL, NULL, "<additionnalPin1>", "3rd wire RTD ADC input or excitation output (AINnp)");
-    _AddSensorCmdArgs.additionnalPin2 = arg_int0(NULL, NULL, "<additionnalPin2>", "excitation output (AINnp)");
+    _AddSensorCmdArgs.additionnalPin1 = arg_int0(NULL, NULL, "<additionnalPin1>", "3rd wire RTD ADC input, SENSE+ of a 4-wire RTD or excitation output (AINnp)");
+    _AddSensorCmdArgs.additionnalPin2 = arg_int0(NULL, NULL, "<additionnalPin2>", "SENSE- of a 4-wire RTD or excitation output (AINnp)");
     _AddSensorCmdArgs.end = arg_end(3);
 
     const esp_console_cmd_t cmd = {

@@ -204,3 +204,33 @@ Board which are ready to use :
 - The SC16IS750 driver is now under the MIT license: it is a port of Wim Huiskamp's mbed library.
 - CI: binaries are published over SSH and kept as job artifacts, and the runner is cleaned at the end of each job.
 - CI: `check:version` checks `version.txt` against the last tag and every reference to the version (README, component manifest, CHANGELOG; the minor version for the documentation).
+
+# v2.3.0
+
+### Breaking changes
+
+- Modem (OI-Core): replaced the UART modem driver (SARA-R4, which did not work on this board) by a driver for the Telit LE910Q1-WW over native USB (`esp_modem_usb_dte` + PPP netif). `Core::modem` is now a static object: `core.modem.begin(apn)` (no APN: automatic, provided by the network), `end()`, `start()`, `stop()`, `setApn()`, `setPin()`, `getStatus()`, `waitConnected()`, `isConnected()`, `getRssi()`, `getNetif()`. SIM, registration and data connection errors are logged with their cause (no SIM, PIN required or refused, registration denied by the operator with the EMM cause, no data subscription). `connect()`, `disconnect()`, `getSignalQuality()` and `sendSMS()` are removed. A background task powers the modem on when needed, registers, opens PPP and reconnects by itself. After a failed attempt the radio is turned off for 30 s, doubled each time up to 15 min. With no SIM detected, the SIM interface is reset every 10 s (`AT+CFUN=0`), so a SIM inserted while powered is seen. AT commands are logged at debug level (`esp_log_level_set("Modem", ESP_LOG_DEBUG)`).
+- OI-Core: removed `CORE_MODEM_UART`, `CORE_MODEM_PIN_TX` and `CORE_MODEM_PIN_RX` (GPIO19/20 are the native USB D-/D+). `Core::init()` now configures `CORE_MODEM_PIN_POWER_ON` as an output, low.
+
+### Features
+
+- AnalogLS: 4-wire RTD (PT100/PT1000). Give 4 AIns to `addSensor()`: `{EXC+, SENSE+, SENSE-, EXC-}`, e.g. `addSensor(RTD_PT100, {AIN_A_P, AIN_A_N, AIN_B_P, AIN_B_N})` with the two wires of one end on EANA1+/EANA1- and the two wires of the other end on EANA2+/EANA2-. The resistance is measured on the sense wires, without the cable resistance.
+
+### Bugfixes
+
+- RTClock: `setTime()` hung forever on a Sunday. `DateTime::dayOfWeek()` returns 0..6 (0 = Sunday) while the M41T62 expects 1..7, so the driver assert looped in `M41T62_assert_failed()`. Sunday is now written as 7.
+- AnalogLS: the firmware of the module tested `OI_ANALOG_LS` instead of `CONFIG_OI_ANALOG_LS`, so `System::init()` never called `AnalogLS::init()` and the USB console prompt was not "AnalogLS".
+- AnalogLS: `addSensor()` (module and master side) wrote past its 4-entry pin array when given more than 4 AIns. It now returns -1.
+- AnalogLS (master side): `addSensor()` did not see a sensor refused by the module. The module sends -1 on one byte, the master read it as index 255 and created a sensor anyway. It now returns -1.
+- RS (OI-Core): `read(buffer, size)` returned `size` even when fewer bytes were received, and `read()` returned an undefined value when nothing was received. `read(buffer, size)` now returns the number of bytes read, and `read()` returns -1 when nothing was received.
+
+### Documentation
+
+- AnalogLS: how to connect 2-wire, 3-wire and 4-wire RTDs (PT100/PT1000): terminal names (EANA1+ = `AIN_A_P`, ...), wiring drawings, how to choose, how many per module, troubleshooting.
+- Added the 4G LTE modem documentation (OI-Core Full and MFF2): connection sequence, APN, SIM PIN, status, example and API. The OI-Core page and the Cloud example now refer to it.
+- OI-Core page: the four versions (Ethernet, No 4G, Full, MFF2) and their features (USB Host, 4G modem with nano-SIM holder or eSIM).
+
+### Misc
+
+- `sdkconfig.ci.defaults.core`: `CONFIG_USB_HOST_CONTROL_TRANSFER_MAX_SIZE=1024`, the LE910Q1 configuration descriptor does not fit in the default 256 B.
+- The documentation moved to the oi-docs repository. A release of the firmware triggers its publication (`latest/` and `vX.Y.Z/`), and `check:version` no longer checks it.
