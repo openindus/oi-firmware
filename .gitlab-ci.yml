@@ -8,7 +8,7 @@ workflow:
          $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "develop")
     - if: '$CI_COMMIT_TAG'
 
-# Rien n'est réutilisé d'un job à l'autre (git clean au démarrage) : on libère le runner en fin de job.
+# Nothing is reused from one job to the next (git clean at start): free the runner at the end of each job.
 default:
   after_script:
     - rm -rf build managed_components
@@ -19,14 +19,20 @@ stages:
   - build:examples
   - deploy
 
-# version.txt plus récent que le dernier tag (ou égal au tag construit), et toutes ses références à jour :
+# Python scripts run with uv, which the espressif/idf image does not have.
+.uv:
+  before_script:
+    - pip install --quiet uv
+
+# version.txt newer than the last tag (or equal to the tag being built), and every reference up to date:
 # README, idf_component.yml, CHANGELOG.
 check:version:
   stage: setup
   needs: []
+  extends: .uv
   script:
     - git fetch --quiet --tags origin
-    - python3 check_version.py
+    - uv run tools/check_version.py
   tags:
     - oi-firmware
 
@@ -44,7 +50,7 @@ setup:
   needs:
     - job: setup
   script:
-    - cp sdkconfig.ci.defaults.${MODULE_TYPE} sdkconfig
+    - cp configs/sdkconfig.ci.defaults.${MODULE_TYPE} sdkconfig
     - idf.py reconfigure
     - idf.py build
     - mkdir -p .oi/bin/oi-firmware-$(cat version.txt)
@@ -108,15 +114,16 @@ build:examples:library:
   stage: build:examples
   needs:
     - job: setup
+  extends: .uv
   script:
-    - ./build_examples.sh components/openindus/examples/
+    - uv run tools/build_examples.py components/openindus/examples/
   after_script:
     - git restore main/main.cpp
     - rm -rf build managed_components
   tags:
     - oi-firmware
 
-# Publication sur openindus.com par SSH (variables PROD_*, tags v* protégés).
+# Publication on openindus.com over SSH (PROD_* variables of the oi-soft group, protected v* tags).
 
 .deploy:ssh:
   stage: deploy
@@ -144,8 +151,8 @@ deploy:bin:
     - job: build:bin:analogls
     - job: build:bin:dc
   script:
-    - n=$(find .oi/bin -name '*.bin' | wc -l); echo "$n binaires"
-    - 'test "$n" -eq 36 || { echo "36 binaires attendus (9 modules x 4), $n trouvés"; exit 1; }'
+    - n=$(find .oi/bin -name '*.bin' | wc -l); echo "$n binaries"
+    - 'test "$n" -eq 36 || { echo "36 binaries expected (9 modules x 4), $n found"; exit 1; }'
     - rsync -rz --chmod=D2775,F664 --itemize-changes .oi/bin/ "$TARGET/bin/"
 
 deploy:library:
@@ -177,8 +184,8 @@ deploy:library:
     - tar -czf .oi/lib/arduino-esp32-$(cat version.txt).tar.gz -C components/arduino .
     - rsync -rz --chmod=D2775,F664 --itemize-changes .oi/lib/ "$TARGET/lib/"
 
-# La documentation vit dans oi-docs : chaque release y publie latest/ et vX.Y.Z/,
-# une fois le firmware et ses exemples construits.
+# The documentation lives in oi-docs: every release publishes latest/ and vX.Y.Z/ there,
+# once the firmware and its examples are built.
 trigger:docs:
   stage: deploy
   rules:

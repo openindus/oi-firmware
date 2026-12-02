@@ -2,12 +2,13 @@
 .vscode
 .clangd
 .github
-build*
+build*/
 sdkconfig
 sdkconfig.old
 dependencies.lock
 managed_components
 venv
+.venv
 __pycache__
 /.cache/
 *~

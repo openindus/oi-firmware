@@ -28,8 +28,8 @@ Never merge the release branch into `develop`, and never open a `develop` → `m
 ## 1. Version
 
 1. `git fetch origin --tags`, then list what goes into the release: `git log --oneline --no-merges origin/main..origin/develop`.
-2. Read the `# Unreleased` section of `CHANGELOG.md` and check that every `feat`/`fix` commit has an entry (user-visible effect, not the commit title).
-3. Propose the number (breaking change or feature: minor at least; bugfixes only: patch). The user decides.
+2. Read the last section of `CHANGELOG.md` (`# vX.Y.Z` of the version in `version.txt`, sometimes `# Unreleased`) and check that every `feat`/`fix` commit has an entry (user-visible effect, not the commit title).
+3. Propose the number (breaking change or feature: minor at least; bugfixes only: patch). The user decides: it can differ from `version.txt` (e.g. v2.2.2 became v2.3.0).
 
 ## 2. Release branch
 
@@ -41,8 +41,8 @@ printf 'vX.Y.Z' > version.txt     # no newline at the end
 
 - `README.md`: badge `version-X.Y.Z-blue`.
 - `components/openindus/idf_component.yml`: `version: "X.Y.Z"`.
-- `CHANGELOG.md`: `# Unreleased` becomes `# vX.Y.Z` (sections: Breaking changes, Features, Bugfixes, Documentation, Misc).
-- `python3 check_version.py` must print `OK`.
+- `CHANGELOG.md`: one `# vX.Y.Z` section with everything since the last tag (sections: Breaking changes, Features, Bugfixes, Documentation, Misc).
+- `uv run tools/check_version.py` must print `OK`.
 - Commit `chore: release vX.Y.Z`.
 
 ## 3. Merge request into main
@@ -85,3 +85,7 @@ The tag pipeline (14 jobs, about 8 min): 9 `build:bin:*`, `build:examples:librar
 
 - `https://openindus.com/oi-content/bin/oi-firmware-vX.Y.Z/core_firmware-vX.Y.Z.bin`: 200.
 - `https://openindus.com/oi-content/doc/latest/index.html` and `.../doc/vX.Y.Z/index.html`: 200, `Last-Modified` of today. The version selector of `latest/` lists vX.Y.Z.
+
+## 8. Next version
+
+`check:version` now fails on every merge request into `develop`: `version.txt` equals the last tag. The first merge request after the release bumps it (patch by default, e.g. vX.Y.(Z+1)): `version.txt`, README badge, `idf_component.yml` and a new `# vX.Y.(Z+1)` section in `CHANGELOG.md`. Tell the user.

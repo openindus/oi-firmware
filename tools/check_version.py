@@ -1,14 +1,23 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.10"
+# dependencies = []
+# ///
 """CI check of the version.
 
 - version.txt is newer than the last release tag, or equal to the tag being built.
 - Every reference to the version matches version.txt, CHANGELOG included.
+
+Usage: uv run tools/check_version.py (from any directory)
 """
 
 import os
 import re
 import subprocess
 import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
 
 # (file, regex whose group 1 is the version found, "full" for X.Y.Z or "minor" for X.Y)
 REFERENCES = [
@@ -26,6 +35,7 @@ def parse(version):
 
 
 def main():
+    os.chdir(ROOT)
     version = open("version.txt", encoding="utf-8").read().strip()
     numbers = parse(version)
     expected = {"full": "%d.%d.%d" % numbers, "minor": "%d.%d" % numbers[:2]}
