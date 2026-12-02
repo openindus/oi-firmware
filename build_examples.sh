@@ -2,6 +2,7 @@
 
 # Script to build all examples
 # Usage: ./build_examples.sh [EXAMPLES_DIR]
+# Also used by the oi-docs CI to build the examples of the documentation: keep this interface.
 
 set -e
 

@@ -3,7 +3,6 @@
 
 - version.txt is newer than the last release tag, or equal to the tag being built.
 - Every reference to the version matches version.txt, CHANGELOG included.
-- The documentation only needs the minor version (X.Y).
 """
 
 import os
@@ -16,8 +15,6 @@ REFERENCES = [
     ("README.md", r"badge/version-([\d.]+)-", "full"),
     ("components/openindus/idf_component.yml", r'^version:\s*"([^"]+)"', "full"),
     ("CHANGELOG.md", r"^# v{full}\s*$", "full"),
-    ("docs/doxygen/Doxyfile", r'^PROJECT_NUMBER\s*=\s*"v(\d+\.\d+)', "minor"),
-    ("docs/source/conf.py", r"'name': 'v({minor})\.\d+'", "minor"),
 ]
 
 
