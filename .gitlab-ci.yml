@@ -11,17 +11,16 @@ workflow:
 # Rien n'est réutilisé d'un job à l'autre (git clean au démarrage) : on libère le runner en fin de job.
 default:
   after_script:
-    - rm -rf build managed_components docs/build
+    - rm -rf build managed_components
 
 stages:
   - setup
   - build:firmware
   - build:examples
-  - build:docs
   - deploy
 
 # version.txt plus récent que le dernier tag (ou égal au tag construit), et toutes ses références à jour :
-# README, idf_component.yml, CHANGELOG ; la documentation n'a besoin que de la version mineure.
+# README, idf_component.yml, CHANGELOG.
 check:version:
   stage: setup
   needs: []
@@ -36,7 +35,6 @@ setup:
   script:
     - rm -rf .oi/
     - mkdir -p .oi/bin/oi-firmware-$(cat version.txt)
-    - mkdir -p .oi/docs/
     - mkdir -p .oi/lib/
   tags:
     - oi-firmware
@@ -118,40 +116,6 @@ build:examples:library:
   tags:
     - oi-firmware
 
-build:examples:docs:
-  stage: build:examples
-  needs:
-    - job: setup
-  script:
-    - ./build_examples.sh docs/examples/
-  after_script:
-    - git restore main/main.cpp
-    - rm -rf build managed_components
-  tags:
-    - oi-firmware
-
-build:docs:
-  stage: build:docs
-  needs:
-    - job: setup
-  before_script:
-    - apt update
-    - apt install -y doxygen
-    - pip3 install -r docs/requirements.txt
-  script:
-    - cd docs
-    - doxygen doxygen/Doxyfile
-    - ./build_multiversion.sh "$CI_COMMIT_TAG"
-    - cd ..
-    - mkdir -p .oi/docs
-    - cp -r docs/build/html/. .oi/docs/
-  artifacts:
-    paths:
-      - .oi/docs/
-    expire_in: 1 week
-  tags:
-    - oi-firmware
-
 # Publication sur openindus.com par SSH (variables PROD_*, tags v* protégés).
 
 .deploy:ssh:
@@ -213,11 +177,12 @@ deploy:library:
     - tar -czf .oi/lib/arduino-esp32-$(cat version.txt).tar.gz -C components/arduino .
     - rsync -rz --chmod=D2775,F664 --itemize-changes .oi/lib/ "$TARGET/lib/"
 
-deploy:docs:
-  extends: .deploy:ssh
-  needs:
-    - job: build:docs
-    - job: build:examples:docs
-      artifacts: false
-  script:
-    - rsync -rz --update --chmod=D2775,F664 .oi/docs/ "$TARGET/doc/"
+# La documentation vit dans oi-docs : chaque release y publie latest/ et vX.Y.Z/,
+# une fois le firmware et ses exemples construits.
+trigger:docs:
+  stage: deploy
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
+  trigger:
+    project: openindus/oi-soft/oi-docs
+    branch: main

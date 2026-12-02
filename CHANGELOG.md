@@ -236,3 +236,4 @@ Board which are ready to use :
 ### Misc
 
 - `sdkconfig.ci.defaults.core`: `CONFIG_USB_HOST_CONTROL_TRANSFER_MAX_SIZE=1024`, the LE910Q1 configuration descriptor does not fit in the default 256 B.
+- The documentation moved to the oi-docs repository, with its history. A release of the firmware triggers its publication (`latest/` and `vX.Y.Z/`), and `check:version` no longer checks it.
