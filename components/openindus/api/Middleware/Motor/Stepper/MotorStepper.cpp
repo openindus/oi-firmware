@@ -166,8 +166,11 @@ void MotorStepper::setMaxSpeed(MotorNum_t motor, float speed)
 
 void MotorStepper::setMinSpeed(MotorNum_t motor, float speed)
 {
-    min_speed_t min_speed;
-    min_speed.min_speed = speed;
+    /* Keep the low speed optimization bit as it is */
+    min_speed_t min_speed = {
+        .min_speed = speed,
+        .lspd_opt = PS01_Param_GetMinSpeed(motor).lspd_opt
+    };
     PS01_Param_SetMinSpeed(motor, min_speed);
 }
 
