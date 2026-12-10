@@ -366,7 +366,7 @@ float PS01_Param_GetMaxSpeed(uint8_t deviceId)
 
 min_speed_t PS01_Param_GetMinSpeed(uint8_t deviceId)
 {
-	uint32_t param = PS01_Cmd_GetParam(deviceId, POWERSTEP01_STEP_MODE);
+	uint32_t param = PS01_Cmd_GetParam(deviceId, POWERSTEP01_MIN_SPEED);
 	register_min_speed_t minspd = *((register_min_speed_t *)&param);
 	min_speed_t spd;
 	spd.lspd_opt = (bool) minspd.lspd_opt;
