@@ -242,13 +242,6 @@ Board which are ready to use :
 - Claude Code: `CLAUDE.md` instead of `AGENTS.md`, rules per language in `.claude/rules/` (C, C++, ESP-IDF, Python, GitLab CI), and a `release` skill (`/release vX.Y.Z`) for the release workflow.
 - Repository clean-up (#266): Python scripts in `tools/`, run with uv (`tools/build_examples.py` instead of `build_examples.sh`, `tools/check_version.py`). Module configurations in `configs/`. Tests in `tests/`, run with uv (`pyproject.toml` instead of the Makefile and `requirements.txt`). `Dockerfile`, `Makefile`, `toolchain.cmake` and `.clang-format` removed. CI comments in English.
 
-# v2.3.2
-
-### Bugfixes
-
-- Stepper: `setMinSpeed()` wrote an uninitialized low speed optimization bit (LSPD_OPT) to the powerSTEP01. When set, the min speed of the profile is zero and `homing()` left its limit switch at 5 step/s, by jerks. It now keeps the bit as it is (#267).
-- Stepper: the min speed was read from the STEP_MODE register instead of MIN_SPEED, so `getAdvancedParam(MIN_SPEED)` returned 0.95 step/s and `setAdvancedParam(MIN_SPEED_LSPD_OPT)` also wrote 0.95 step/s to the min speed (#192).
-
 # v2.4.0
 
 ### Features
@@ -263,3 +256,5 @@ Board which are ready to use :
 - Encoder: the PCNT channel was shared by every instance, so a second encoder replaced the channel of the first; each encoder now has its own. `begin()` called again created one more speed task each time.
 - Encoder: `EncoderCmd::begin()` copied 4 bytes from the `int16_t` ppr into the frame.
 - Encoder: `getPulses()` could be one revolution off when read as the counter wrapped at the ppr, and the speed was wrong above half a revolution per 100 ms; the PCNT driver now accumulates the wraps (`accum_count`).
+- Stepper: `setMinSpeed()` wrote an uninitialized low speed optimization bit (LSPD_OPT) to the powerSTEP01. When set, the min speed of the profile is zero and `homing()` left its limit switch at 5 step/s, by jerks. It now keeps the bit as it is (#267).
+- Stepper: the min speed was read from the STEP_MODE register instead of MIN_SPEED, so `getAdvancedParam(MIN_SPEED)` returned 0.95 step/s and `setAdvancedParam(MIN_SPEED_LSPD_OPT)` also wrote 0.95 step/s to the min speed (#192).
