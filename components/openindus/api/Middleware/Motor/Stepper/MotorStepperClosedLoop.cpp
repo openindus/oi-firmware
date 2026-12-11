@@ -15,7 +15,6 @@
 static const char TAG[] = "MotorStepperClosedLoop";
 
 static const TickType_t PERIOD = pdMS_TO_TICKS(5);
-static const int HOLD_DEBOUNCE = 20;   // periods out of tolerance before holding starts a new approach
 static const int MAX_MISSES = 5;       // approaches in a row ending out of tolerance before failing
 static const int TRACE_SIZE = 256;
 
@@ -25,9 +24,8 @@ typedef struct {
     ClosedLoopStatus_t status;
     float microstepsPerStep;
     int direction;           // of the running approach: 1 toward higher counts, -1 lower
-    int outside;             // periods out of tolerance while holding
     int misses;              // approaches in a row that ended out of tolerance
-    int32_t lowest;          // motor - encoder * stepsPerCount since moveTo(), microsteps
+    int32_t lowest;          // motor - encoder * stepsPerCount during the approach, microsteps
     int32_t highest;
     float speed;             // last speed asked to the powerSTEP01, full steps/s, signed; 0: stopped
     ClosedLoopSample_t trace[TRACE_SIZE];
@@ -78,9 +76,10 @@ static bool _faulted(MotorStepperStatus_t s)
 
 static void _approach(Loop_t& loop, int32_t error)
 {
+    loop.lowest = INT32_MAX;  // the spread is that of one approach
+    loop.highest = INT32_MIN;
     if (error == 0) {
-        loop.status.state = CLOSED_LOOP_HOLDING;
-        loop.outside = 0;
+        loop.status.state = CLOSED_LOOP_REACHED;
         return;
     }
     loop.direction = (error > 0) ? 1 : -1;
@@ -102,17 +101,20 @@ static void _record(Loop_t& loop, int32_t motorSteps, float countsPerSecond)
 static void _step(MotorNum_t motor, Loop_t& loop)
 {
     ClosedLoopStatus_t& s = loop.status;
-    int32_t previous = s.position;
     s.position = loop.encoder->getPulses();
+    if (s.state != CLOSED_LOOP_MOVING) {
+        return;
+    }
     int32_t motorSteps = PS01_Param_GetAbsPos(motor);
     int32_t deviation = motorSteps - (int32_t)lroundf(s.position * loop.config.stepsPerCount);
     loop.lowest = std::min(loop.lowest, deviation);
     loop.highest = std::max(loop.highest, deviation);
     s.deviation = loop.highest - loop.lowest;
-    if (s.state != CLOSED_LOOP_MOVING && s.state != CLOSED_LOOP_HOLDING) {
-        return;
-    }
-    if (_faulted(MotorStepper::getStatus(motor))) {
+    MotorStepperStatus_t chip = MotorStepper::getStatus(motor);
+    if (_faulted(chip)) {
+        if (!chip.hiz) {
+            _halt(motor, loop);  // a stall leaves the bridges on, running at the last speed
+        }
         s.state = CLOSED_LOOP_IDLE;
         loop.speed = 0;
         return;
@@ -125,23 +127,12 @@ static void _step(MotorNum_t motor, Loop_t& loop)
         return;
     }
     int32_t error = s.target - s.position;
-    if (s.state == CLOSED_LOOP_HOLDING) {
-        loop.outside = (abs(error) > loop.config.tolerance) ? loop.outside + 1 : 0;
-        if (loop.outside < HOLD_DEBOUNCE) {
-            if (s.position != previous) {
-                _record(loop, motorSteps, 0);
-            }
-            return;
-        }
-        _approach(loop, error);
-    }
     if (error * loop.direction <= 0) {  // reached or passed
         _halt(motor, loop);
         _record(loop, motorSteps, 0);
         loop.misses = (abs(error) <= loop.config.tolerance) ? 0 : loop.misses + 1;
         if (loop.misses == 0) {
-            s.state = CLOSED_LOOP_HOLDING;
-            loop.outside = 0;
+            s.state = CLOSED_LOOP_REACHED;
         } else if (loop.misses >= MAX_MISSES) {
             s.state = CLOSED_LOOP_FAILED;
             s.error = CLOSED_LOOP_ERROR_NOT_SETTLED;
@@ -183,13 +174,14 @@ void MotorStepperClosedLoop::attach(MotorNum_t motor, Encoder* encoder, const Cl
     xSemaphoreTake(_lock, portMAX_DELAY);
     Loop_t& loop = _loops[motor];
     if (loop.encoder != encoder) {
+        if (loop.status.state == CLOSED_LOOP_MOVING) {
+            _halt(motor, loop);  // the motor runs on the old encoder
+        }
         loop = {};
         loop.encoder = encoder;
         loop.status.state = CLOSED_LOOP_IDLE;
         loop.status.position = encoder->getPulses();
         loop.status.target = loop.status.position;
-        loop.lowest = INT32_MAX;
-        loop.highest = INT32_MIN;
     }
     loop.config = config;
     loop.microstepsPerStep = (float)(1 << (PS01_Cmd_GetParam(motor, POWERSTEP01_STEP_MODE) & 0x07));
@@ -232,8 +224,6 @@ void MotorStepperClosedLoop::moveTo(MotorNum_t motor, int32_t position)
     s.error = CLOSED_LOOP_ERROR_NONE;
     s.approaches = 0;
     loop.misses = 0;
-    loop.lowest = INT32_MAX;
-    loop.highest = INT32_MIN;
     _approach(loop, position - loop.encoder->getPulses());
     xSemaphoreGive(_lock);
 }
@@ -273,7 +263,7 @@ void MotorStepperClosedLoop::stopped(MotorNum_t motor)
     }
     xSemaphoreTake(_lock, portMAX_DELAY);
     ClosedLoopStatus_t& s = _loops[motor].status;
-    if (s.state == CLOSED_LOOP_MOVING || s.state == CLOSED_LOOP_HOLDING) {
+    if (s.state == CLOSED_LOOP_MOVING || s.state == CLOSED_LOOP_REACHED) {
         s.state = CLOSED_LOOP_IDLE;
     }
     _loops[motor].speed = 0;

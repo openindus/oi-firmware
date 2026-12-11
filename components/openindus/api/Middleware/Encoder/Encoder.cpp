@@ -48,7 +48,7 @@ int Encoder::begin(DinNum_t A, DinNum_t B, int16_t ppr, EncoderDecoding_t decodi
         .high_limit = _ppr,
         .intr_priority = 0,
         .flags = {
-            .accum_count = 0,
+            .accum_count = 1, // the driver adds the wraps at +-ppr to the count, one not yet handled included
         }
     };
     Encoder::end(); // Ensure any previous unit is cleaned up
@@ -128,16 +128,16 @@ int Encoder::getPulses(void)
 {
     int val = 0;
     pcnt_unit_get_count(_pcntUnit, &val);
-    return (val + (_revolutionCnt * _ppr));
+    return val;
 }
 
 float Encoder::getAngle(void)
 {
-    int val = 0;
-    pcnt_unit_get_count(_pcntUnit, &val);
     if (_ppr == 0)
         return NAN;
-    return (float)(((float)val / (float)_ppr) * 2.0 * 3.141592); // 2 * PI
+    int val = 0;
+    pcnt_unit_get_count(_pcntUnit, &val);
+    return (float)(((float)(val % _ppr) / (float)_ppr) * 2.0 * 3.141592); // 2 * PI
 }
 
 float Encoder::getSpeed(void)
@@ -171,14 +171,6 @@ void Encoder::_speedTask(void *pvParameter)
 
         pcnt_unit_get_count(encoder->_pcntUnit, &current_pulse_count);
         int pulse_difference = current_pulse_count - last_pulse_count;
-
-        // Adjust for overflow/underflow
-        if (pulse_difference > encoder->_ppr / 2) {
-            pulse_difference -= encoder->_ppr;
-        } else if (pulse_difference < -encoder->_ppr / 2) {
-            pulse_difference += encoder->_ppr;
-        }
-
         last_pulse_count = current_pulse_count;
 
         // Calculate speed in pulses per second
