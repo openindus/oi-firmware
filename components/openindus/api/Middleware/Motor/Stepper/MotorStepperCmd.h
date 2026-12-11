@@ -15,6 +15,7 @@
 #include "Slave.h"
 #include "Master.h"
 #include "MotorStepper.h"
+#include "MotorStepperClosedLoop.h"
 #include "MotorStepperParam.h"
 #include "Utils.h"
 
@@ -241,6 +242,52 @@ public:
      *
      */
     void detachFlagInterrupt(void);
+
+    /**
+     * @brief Close the loop of a motor on an encoder of the module, the loop running on the module
+     * (MotorStepperClosedLoop.h). The encoder must be begun; the motor must be still.
+     *
+     * @param motor Motor number
+     * @param encoderIndex Index of the encoder on the module (encoder[i])
+     * @param config Settings of the loop
+     * @return int 0 on success, -1 if the module did not answer
+     */
+    int attachClosedLoop(MotorNum_t motor, int encoderIndex, const ClosedLoopConfig_t& config);
+
+    /**
+     * @brief Open the loop of a motor again
+     *
+     * @param motor Motor number
+     */
+    void detachClosedLoop(MotorNum_t motor);
+
+    /**
+     * @brief Move a motor in closed loop to a position of its encoder
+     *
+     * @param motor Motor number
+     * @param position Target in encoder counts
+     * @return int 0 on success, -1 if the module did not answer
+     */
+    int closedLoopMoveTo(MotorNum_t motor, int32_t position);
+
+    /**
+     * @brief State of the loop of a motor
+     *
+     * @param motor Motor number
+     * @param status Where to write it
+     * @return int 0 on success, -1 if the module did not answer
+     */
+    int getClosedLoopStatus(MotorNum_t motor, ClosedLoopStatus_t* status);
+
+    /**
+     * @brief Take the oldest samples of the loop of a motor, at most 60 per call
+     *
+     * @param motor Motor number
+     * @param samples Where to copy them
+     * @param count Room in samples
+     * @return int Samples copied, -1 if the module did not answer
+     */
+    int readClosedLoopTrace(MotorNum_t motor, ClosedLoopSample_t* samples, int count);
 
 private:
     ModuleControl* _module;

@@ -12,9 +12,30 @@
 static const char TAG[] = "Encoder";
 
 static int max_glitch_us = 1;
-static pcnt_channel_handle_t pcnt_channel = NULL;
 
-int Encoder::begin(DinNum_t A, DinNum_t B, int16_t ppr)
+/* A channel counting both edges of `edge`, its direction given by the level of `level` */
+static pcnt_channel_handle_t _newChannel(pcnt_unit_handle_t unit, gpio_num_t edge, gpio_num_t level,
+                                         pcnt_channel_edge_action_t rising, pcnt_channel_edge_action_t falling)
+{
+    pcnt_chan_config_t chan_config = {
+        .edge_gpio_num = edge,
+        .level_gpio_num = level,
+        .flags = {
+            .invert_edge_input = 0,
+            .invert_level_input = 0,
+            .virt_edge_io_level = 0,
+            .virt_level_io_level = 0,
+            .io_loop_back = 0, // Deprecated, not used
+        },
+    };
+    pcnt_channel_handle_t channel = nullptr;
+    ESP_ERROR_CHECK(pcnt_new_channel(unit, &chan_config, &channel));
+    ESP_ERROR_CHECK(pcnt_channel_set_edge_action(channel, rising, falling));
+    ESP_ERROR_CHECK(pcnt_channel_set_level_action(channel, PCNT_CHANNEL_LEVEL_ACTION_KEEP, PCNT_CHANNEL_LEVEL_ACTION_INVERSE));
+    return channel;
+}
+
+int Encoder::begin(DinNum_t A, DinNum_t B, int16_t ppr, EncoderDecoding_t decoding)
 {
     ESP_LOGI(TAG, "Encoder initialization");
 
@@ -33,23 +54,13 @@ int Encoder::begin(DinNum_t A, DinNum_t B, int16_t ppr)
     Encoder::end(); // Ensure any previous unit is cleaned up
     ESP_ERROR_CHECK(pcnt_new_unit(&unit_config, &_pcntUnit));
 
-    // Configure channel
-    pcnt_chan_config_t chan_config = {
-        .edge_gpio_num = _dinGpioMap[A],
-        .level_gpio_num = _dinGpioMap[B],
-        .flags = {
-            .invert_edge_input = 0,
-            .invert_level_input = 0,
-            .virt_edge_io_level = 0,
-            .virt_level_io_level = 0,
-            .io_loop_back = 0, // Deprecated, not used
-        },
-    };
-    ESP_ERROR_CHECK(pcnt_new_channel(_pcntUnit, &chan_config, &pcnt_channel));
-
-    // Set edge and level actions for the channel
-    ESP_ERROR_CHECK(pcnt_channel_set_edge_action(pcnt_channel, PCNT_CHANNEL_EDGE_ACTION_INCREASE, PCNT_CHANNEL_EDGE_ACTION_DECREASE));
-    ESP_ERROR_CHECK(pcnt_channel_set_level_action(pcnt_channel, PCNT_CHANNEL_LEVEL_ACTION_KEEP, PCNT_CHANNEL_LEVEL_ACTION_INVERSE));
+    // Edges of A; with ENCODER_X4, those of B too, counted in the same direction as A's
+    _pcntChannels[0] = _newChannel(_pcntUnit, _dinGpioMap[A], _dinGpioMap[B],
+                                   PCNT_CHANNEL_EDGE_ACTION_INCREASE, PCNT_CHANNEL_EDGE_ACTION_DECREASE);
+    if (decoding == ENCODER_X4) {
+        _pcntChannels[1] = _newChannel(_pcntUnit, _dinGpioMap[B], _dinGpioMap[A],
+                                       PCNT_CHANNEL_EDGE_ACTION_DECREASE, PCNT_CHANNEL_EDGE_ACTION_INCREASE);
+    }
 
     // Add watch points and register callbacks
     ESP_ERROR_CHECK(pcnt_unit_add_watch_point(_pcntUnit, _ppr));
@@ -74,8 +85,10 @@ int Encoder::begin(DinNum_t A, DinNum_t B, int16_t ppr)
     ESP_ERROR_CHECK(pcnt_unit_enable(_pcntUnit));
     ESP_ERROR_CHECK(pcnt_unit_start(_pcntUnit));
 
-    // Create a task to calculate the speed of the encoder
-    xTaskCreate(_speedTask, "speedTask", 2048, this, 10, NULL);
+    // A task to calculate the speed of the encoder, kept from one begin() to the next
+    if (_speedTaskHandle == nullptr) {
+        xTaskCreate(_speedTask, "speedTask", 2048, this, 10, &_speedTaskHandle);
+    }
 
     return 0;
 }
@@ -88,9 +101,11 @@ void Encoder::end(void)
         ESP_ERROR_CHECK(pcnt_unit_stop(_pcntUnit));
         ESP_ERROR_CHECK(pcnt_unit_disable(_pcntUnit));
 
-        if (pcnt_channel) {
-            ESP_ERROR_CHECK(pcnt_del_channel(pcnt_channel));
-            pcnt_channel = nullptr;
+        for (pcnt_channel_handle_t& channel : _pcntChannels) {
+            if (channel) {
+                ESP_ERROR_CHECK(pcnt_del_channel(channel));
+                channel = nullptr;
+            }
         }
 
         ESP_ERROR_CHECK(pcnt_del_unit(_pcntUnit));
