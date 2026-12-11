@@ -248,3 +248,18 @@ Board which are ready to use :
 
 - Stepper: `setMinSpeed()` wrote an uninitialized low speed optimization bit (LSPD_OPT) to the powerSTEP01. When set, the min speed of the profile is zero and `homing()` left its limit switch at 5 step/s, by jerks. It now keeps the bit as it is (#267).
 - Stepper: the min speed was read from the STEP_MODE register instead of MIN_SPEED, so `getAdvancedParam(MIN_SPEED)` returned 0.95 step/s and `setAdvancedParam(MIN_SPEED_LSPD_OPT)` also wrote 0.95 step/s to the min speed (#192).
+
+# v2.4.0
+
+### Features
+
+- Stepper: closed position loop on an encoder, run by the OI-Stepper itself every 5 ms (`MotorStepperClosedLoop`; from the master, `attachClosedLoop()`, `closedLoopMoveTo()`, `getClosedLoopStatus()`, `readClosedLoopTrace()`). The encoder is the position: the loop runs the motor at a speed that stops at the target (proportional near it down to a minimum speed, square root of the distance farther), always approaches in the direction of travel so that backlash does not count, and lets go of the motor once the target is reached within tolerance. It stops the motor and fails when the motor and the encoder disagree by more than a given deviation during an approach, or when it cannot settle within the tolerance. Any other motion command, a limit switch or a fault flag of the powerSTEP01 ends it.
+- Encoder: `begin()` takes an optional `EncoderDecoding_t`: `ENCODER_X4` counts every edge of both channels, twice the resolution of the default `ENCODER_X2`.
+- Bus: the master reads the ESP log of a module with `Master::readSlaveLog(id, buffer, size)` (new command `CMD_READ_LOG`). The module captures its log in a 4 KB buffer from the first request on (nothing before, no cost for modules never asked) and sends up to 1000 bytes per request, after a `[log: N bytes lost]` line when the buffer was full.
+
+### Bugfixes
+
+- Stepper: `MotorStepperCmd::setDeceleration()` sent the callback of the acceleration, so the master set the acceleration instead.
+- Encoder: the PCNT channel was shared by every instance, so a second encoder replaced the channel of the first; each encoder now has its own. `begin()` called again created one more speed task each time.
+- Encoder: `EncoderCmd::begin()` copied 4 bytes from the `int16_t` ppr into the frame.
+- Encoder: `getPulses()` could be one revolution off when read as the counter wrapped at the ppr, and the speed was wrong above half a revolution per 100 ms; the PCNT driver now accumulates the wraps (`accum_count`).

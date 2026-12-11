@@ -10,14 +10,15 @@
 
 #if defined(CONFIG_MODULE_MASTER)
 
-int EncoderCmd::begin(DinNum_t A, DinNum_t B, int16_t ppr)
+int EncoderCmd::begin(DinNum_t A, DinNum_t B, int16_t ppr, EncoderDecoding_t decoding)
 {
     std::vector<uint8_t> msgBytes = {CALLBACK_ENCODER_BEGIN, (uint8_t)_instance, (uint8_t)A,
                                      (uint8_t)B};
-    uint8_t *ptr                  = reinterpret_cast<uint8_t *>(&ppr);
+    uint32_t pprBytes             = (uint32_t)ppr;  // 4 bytes on the bus
+    uint8_t *ptr                  = reinterpret_cast<uint8_t *>(&pprBytes);
     msgBytes.insert(msgBytes.end(), ptr, ptr + sizeof(uint32_t));
+    msgBytes.push_back((uint8_t)decoding);
     return _module->runCallback(msgBytes);
-    // return _module->runCallback(CALLBACK_ENCODER_BEGIN, A, B, ppr);
 }
 
 void EncoderCmd::end(void)

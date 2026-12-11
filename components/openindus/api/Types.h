@@ -36,6 +36,7 @@ enum BusCmd_e {
     CMD_SEND_ERROR              = (uint8_t) 0x12,
     CMD_REGISTER_EVENT_CALLBACK = (uint8_t) 0x13,
     CMD_GET_SLAVE_ID            = (uint8_t) 0x14,
+    CMD_READ_LOG                = (uint8_t) 0x15, // Read the ESP log of a module
 };
 
 /**
@@ -98,6 +99,11 @@ enum Callback_e {
     CALLBACK_MOTOR_GET_STATUS               = 0x57,
     CALLBACK_MOTOR_CLEAR_STATUS             = 0x58,
     CALLBACK_MOTOR_RESET_ALL_ADVANCED_PARAM = 0x59,
+    CALLBACK_MOTOR_CLOSED_LOOP_ATTACH       = 0x5A,
+    CALLBACK_MOTOR_CLOSED_LOOP_DETACH       = 0x5B,
+    CALLBACK_MOTOR_CLOSED_LOOP_MOVE_TO      = 0x5C,
+    CALLBACK_MOTOR_CLOSED_LOOP_GET_STATUS   = 0x5D,
+    CALLBACK_MOTOR_CLOSED_LOOP_READ_TRACE   = 0x5E,
 
     /* BRUSHLESS MOTOR */
     CALLBACK_MOTOR_SET_SPEED                = 0x60,

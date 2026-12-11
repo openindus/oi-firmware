@@ -7,6 +7,7 @@
  */
 
 #include "MotorStepper.h"
+#include "MotorStepperClosedLoop.h"
 #include <vector>
 #include <algorithm>
 #include "esp_log.h"
@@ -215,6 +216,7 @@ void MotorStepper::setPosition(MotorNum_t motor, int32_t position)
 
 void MotorStepper::stop(MotorNum_t motor, MotorStopMode_t mode)
 {
+    MotorStepperClosedLoop::stopped(motor);  // first: the loop would run the motor again
     switch (mode)
     {
     case SOFT_STOP:
@@ -249,6 +251,7 @@ void MotorStepper::stop(MotorNum_t motor, MotorStopMode_t mode)
 
 void MotorStepper::moveAbsolute(MotorNum_t motor, uint32_t position, bool microStep)
 {
+    MotorStepperClosedLoop::stopped(motor);
     if (microStep == false) {
         position *= (uint8_t)(1 << (PS01_Cmd_GetParam(motor, POWERSTEP01_STEP_MODE) & 0x07));
     }
@@ -261,6 +264,7 @@ void MotorStepper::moveAbsolute(MotorNum_t motor, uint32_t position, bool microS
 
 void MotorStepper::moveRelative(MotorNum_t motor, int32_t position, bool microStep)
 {
+    MotorStepperClosedLoop::stopped(motor);
     if (microStep == false) {
         position *= (uint8_t)(1 << (PS01_Cmd_GetParam(motor, POWERSTEP01_STEP_MODE) & 0x07));
     }
@@ -271,8 +275,9 @@ void MotorStepper::moveRelative(MotorNum_t motor, int32_t position, bool microSt
     }
 }
 
-void MotorStepper::run(MotorNum_t motor, MotorDirection_t direction, float speed) 
+void MotorStepper::run(MotorNum_t motor, MotorDirection_t direction, float speed)
 {
+    MotorStepperClosedLoop::stopped(motor);
     uint32_t stepPerTick = (((speed)*67.108864f)+0.5f);
     PS01_Cmd_Run(motor, (motorDir_t)direction, stepPerTick);
 }
@@ -298,6 +303,7 @@ void MotorStepper::wait(MotorNum_t motor)
 
 void MotorStepper::homing(MotorNum_t motor, float speed)
 {
+    MotorStepperClosedLoop::stopped(motor);
     _homingSpeed[motor] = speed;
     char task_name[16];
     snprintf(task_name, 16, "Homing task %i", motor);   
@@ -362,6 +368,7 @@ void MotorStepper::detachFlagInterrupt(void)
 
 void MotorStepper::triggerLimitSwitch(MotorNum_t motor)
 {
+    MotorStepperClosedLoop::stopped(motor);
     PS01_Hal_SetSwitchLevel(motor, 1);
     vTaskDelay(pdTICKS_TO_MS(1));
     PS01_Hal_SetSwitchLevel(motor, 0);

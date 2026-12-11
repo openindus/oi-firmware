@@ -14,6 +14,8 @@
 #include "Bus.h"
 #include "Types.h"
 #include "FlashLoader.h"
+#include "freertos/ringbuf.h"
+#include <atomic>
 
 #if defined(CONFIG_MODULE_SLAVE)
 
@@ -52,6 +54,12 @@ private:
     static std::list<std::function<void(void)>> _resetCallbacks;
     static std::map<uint8_t, std::function<void(std::vector<uint8_t> &)>> _eventCallbacks;
     static std::vector<EventCallbackConfig_s> _eventCallbackConfigs;
+
+    /* Log capture for CMD_READ_LOG, installed by the first request */
+    static RingbufHandle_t _logRingbuf;
+    static vprintf_like_t _prevVprintf;
+    static std::atomic<uint32_t> _logLost;
+    static int _logVprintf(const char* fmt, va_list args);
 
     static void _busRsTask(void *pvParameters);
     static void _busCanTask(void *pvParameters);
