@@ -36,6 +36,7 @@ enum BusCmd_e {
     CMD_SEND_ERROR              = (uint8_t) 0x12,
     CMD_REGISTER_EVENT_CALLBACK = (uint8_t) 0x13,
     CMD_GET_SLAVE_ID            = (uint8_t) 0x14,
+    CMD_READ_LOG                = (uint8_t) 0x15, // Read the ESP log of a module
 };
 
 /**

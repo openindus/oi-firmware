@@ -214,6 +214,29 @@ void Master::getBoardInfo(uint16_t boardType, uint32_t boardSN, Board_Info_t* in
     return;
 }
 
+int Master::readSlaveLog(uint16_t id, uint8_t* buffer, uint16_t size)
+{
+    BusRS::Frame_t frame;
+    frame.cmd = CMD_READ_LOG;
+    frame.id = id;
+    frame.dir = 1;
+    frame.ack = true;
+    frame.length = sizeof(size);
+    frame.data = (uint8_t*)malloc(1024); // BusRS::read() writes the received length, up to the bus maximum
+    if (frame.data == NULL) {
+        return -1;
+    }
+    memcpy(frame.data, &size, sizeof(size));
+    BusRS::write(&frame, 100);
+    int ret = -1;
+    if ((BusRS::read(&frame, 100) == 0) && (frame.cmd == CMD_READ_LOG) && (frame.id == id)) {
+        ret = std::min<uint16_t>(frame.length, size);
+        memcpy(buffer, frame.data, ret);
+    }
+    free(frame.data);
+    return ret;
+}
+
 std::map<uint16_t, Master::SlaveInfo, std::greater<uint16_t>> Master::discoverSlaves(void)
 {
     // Delete previous id list

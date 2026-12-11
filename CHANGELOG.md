@@ -248,3 +248,9 @@ Board which are ready to use :
 
 - Stepper: `setMinSpeed()` wrote an uninitialized low speed optimization bit (LSPD_OPT) to the powerSTEP01. When set, the min speed of the profile is zero and `homing()` left its limit switch at 5 step/s, by jerks. It now keeps the bit as it is (#267).
 - Stepper: the min speed was read from the STEP_MODE register instead of MIN_SPEED, so `getAdvancedParam(MIN_SPEED)` returned 0.95 step/s and `setAdvancedParam(MIN_SPEED_LSPD_OPT)` also wrote 0.95 step/s to the min speed (#192).
+
+# Unreleased
+
+### Features
+
+- Bus: the master reads the ESP log of a module with `Master::readSlaveLog(id, buffer, size)` (new command `CMD_READ_LOG`). The module captures its log in a 4 KB buffer from the first request on (nothing before, no cost for modules never asked) and sends up to 1000 bytes per request, after a `[log: N bytes lost]` line when the buffer was full.
