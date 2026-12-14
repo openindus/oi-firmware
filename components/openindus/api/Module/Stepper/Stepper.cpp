@@ -61,7 +61,7 @@ int Stepper::init(void)
 
 #if defined(CONFIG_MODULE_SLAVE)
     err |= DigitalInputsCmdHandler::init();
-    err |= MotorStepperCmdHandler::init();
+    err |= MotorStepperCmdHandler::init(encoder, STEPPER_ENCODER_MAX);
     err |= EncoderCmdHandler::init(encoder);
 #endif
 

@@ -38,6 +38,17 @@ public:
     static std::map<uint16_t, SlaveInfo, std::greater<uint16_t>> discoverSlaves(void);
     static void getBoardInfo(uint16_t boardType, uint32_t boardSN, Board_Info_t* info);
 
+    /**
+     * @brief Read the ESP log of a slave module. The module captures its log
+     * (4 KB buffer) from the first request on, so the first call returns little or nothing.
+     *
+     * @param id Bus id of the module
+     * @param buffer Buffer for the log text (not NUL-terminated)
+     * @param size Size of the buffer; the module sends at most 1000 bytes per request
+     * @return Number of bytes copied into buffer (possibly 0), or -1 on error
+     */
+    static int readSlaveLog(uint16_t id, uint8_t* buffer, uint16_t size);
+
     static int runCallback(const uint16_t slaveId, const uint8_t callbackId, std::vector<uint8_t> &args, bool ackNeeded = true);
     static int runCallback(const uint16_t slaveId, std::vector<uint8_t> &msgBytes, bool ackNeeded = true);
 

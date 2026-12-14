@@ -8,6 +8,8 @@
 
 #include "MotorStepperCmd.h"
 #include "MotorStepperCmdArgs.h"
+#include <algorithm>
+#include <cstring>
 
 #if defined(CONFIG_MODULE_MASTER)
 
@@ -48,7 +50,7 @@ void MotorStepperCmd::setAcceleration(MotorNum_t motor, float acc)
 
 void MotorStepperCmd::setDeceleration(MotorNum_t motor, float dec)
 {
-    std::vector<uint8_t> msgBytes = {CALLBACK_MOTOR_SET_ACCELERATION, (uint8_t)motor};
+    std::vector<uint8_t> msgBytes = {CALLBACK_MOTOR_SET_DECELERATION, (uint8_t)motor};
     uint8_t *ptr                  = reinterpret_cast<uint8_t *>(&dec);
     msgBytes.insert(msgBytes.end(), ptr, ptr + sizeof(float));
     _module->runCallback(msgBytes);
@@ -224,6 +226,50 @@ void MotorStepperCmd::detachFlagInterrupt(void)
     _flagIsrCallback = nullptr;
     std::vector<uint8_t> msgBytes = {CALLBACK_MOTOR_DETACH_FLAG_INTERRUPT};
     _module->runCallback(msgBytes);
+}
+
+int MotorStepperCmd::attachClosedLoop(MotorNum_t motor, int encoderIndex, const ClosedLoopConfig_t& config)
+{
+    std::vector<uint8_t> msgBytes = {CALLBACK_MOTOR_CLOSED_LOOP_ATTACH, (uint8_t)motor, (uint8_t)encoderIndex};
+    const uint8_t *ptr            = reinterpret_cast<const uint8_t *>(&config);
+    msgBytes.insert(msgBytes.end(), ptr, ptr + sizeof(ClosedLoopConfig_t));
+    return _module->runCallback(msgBytes);
+}
+
+void MotorStepperCmd::detachClosedLoop(MotorNum_t motor)
+{
+    std::vector<uint8_t> msgBytes = {CALLBACK_MOTOR_CLOSED_LOOP_DETACH, (uint8_t)motor};
+    _module->runCallback(msgBytes);
+}
+
+int MotorStepperCmd::closedLoopMoveTo(MotorNum_t motor, int32_t position)
+{
+    std::vector<uint8_t> msgBytes = {CALLBACK_MOTOR_CLOSED_LOOP_MOVE_TO, (uint8_t)motor};
+    uint8_t *ptr                  = reinterpret_cast<uint8_t *>(&position);
+    msgBytes.insert(msgBytes.end(), ptr, ptr + sizeof(int32_t));
+    return _module->runCallback(msgBytes);
+}
+
+int MotorStepperCmd::getClosedLoopStatus(MotorNum_t motor, ClosedLoopStatus_t* status)
+{
+    std::vector<uint8_t> msgBytes = {CALLBACK_MOTOR_CLOSED_LOOP_GET_STATUS, (uint8_t)motor};
+    if (_module->runCallback(msgBytes) != 0 || msgBytes.size() < 2 + sizeof(ClosedLoopStatus_t)) {
+        return -1;
+    }
+    std::memcpy(status, &msgBytes[2], sizeof(ClosedLoopStatus_t));
+    return 0;
+}
+
+int MotorStepperCmd::readClosedLoopTrace(MotorNum_t motor, ClosedLoopSample_t* samples, int count)
+{
+    std::vector<uint8_t> msgBytes = {CALLBACK_MOTOR_CLOSED_LOOP_READ_TRACE, (uint8_t)motor,
+                                     (uint8_t)std::min(count, 60)};
+    if (_module->runCallback(msgBytes) != 0 || msgBytes.size() < 3) {
+        return -1;
+    }
+    int taken = std::min((int)((msgBytes.size() - 3) / sizeof(ClosedLoopSample_t)), count);
+    std::memcpy(samples, &msgBytes[3], taken * sizeof(ClosedLoopSample_t));
+    return taken;
 }
 
 #endif

@@ -26,7 +26,7 @@ public:
     
     ~EncoderCmd() {}
 
-    int begin(DinNum_t A, DinNum_t B, int16_t ppr);
+    int begin(DinNum_t A, DinNum_t B, int16_t ppr, EncoderDecoding_t decoding = ENCODER_X2);
     void end(void);
 
     int getIndex(void) const { return _instance; }

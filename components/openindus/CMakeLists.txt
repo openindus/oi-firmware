@@ -39,6 +39,7 @@ set(COMPONENT_SRCS
     "api/Middleware/Motor/Motor.cpp"
     "api/Middleware/Motor/Brushless/MotorBLDC.cpp"
     "api/Middleware/Motor/Stepper/MotorStepper.cpp"
+    "api/Middleware/Motor/Stepper/MotorStepperClosedLoop.cpp"
     "api/Middleware/Motor/Stepper/MotorStepperCLI.cpp"
     "api/Middleware/Motor/Stepper/MotorStepperParam.cpp"
     "api/Middleware/Motor/Stepper/MotorStepperParamCLI.cpp"

@@ -9,9 +9,12 @@
 #pragma once
 
 #include "MotorStepper.h"
+#include "MotorStepperClosedLoop.h"
 #include "MotorStepperParam.h"
 #include "MotorStepperCmdArgs.h"
 #include "Slave.h"
+#include <algorithm>
+#include <cstring>
 
 #if defined(CONFIG_MODULE_SLAVE)
 
@@ -23,8 +26,52 @@ using namespace MotorStepperCmdArgs;
 class MotorStepperCmdHandler
 {
 public:
-    static inline int init(void)
+    /**
+     * @param encoders The encoders of the module, which the closed loop can use
+     * @param encoderCount Their number
+     */
+    static inline int init(Encoder** encoders, int encoderCount)
     {
+        _encoders = encoders;
+        _encoderCount = encoderCount;
+
+        Slave::addCallback(CALLBACK_MOTOR_CLOSED_LOOP_ATTACH, [](std::vector<uint8_t> &data) {
+            if (data.size() >= 3 + sizeof(ClosedLoopConfig_t) && data[1] < MOTOR_MAX && data[2] < _encoderCount) {
+                ClosedLoopConfig_t config;
+                std::memcpy(&config, &data[3], sizeof(ClosedLoopConfig_t));
+                MotorStepperClosedLoop::attach(static_cast<MotorNum_t>(data[1]), _encoders[data[2]], config);
+            }
+            data.clear();
+        });
+
+        Slave::addCallback(CALLBACK_MOTOR_CLOSED_LOOP_DETACH, [](std::vector<uint8_t> &data) {
+            MotorStepperClosedLoop::detach(static_cast<MotorNum_t>(data[1]));
+            data.clear();
+        });
+
+        Slave::addCallback(CALLBACK_MOTOR_CLOSED_LOOP_MOVE_TO, [](std::vector<uint8_t> &data) {
+            if (data.size() >= 2 + sizeof(int32_t)) {
+                int32_t position;
+                std::memcpy(&position, &data[2], sizeof(int32_t));
+                MotorStepperClosedLoop::moveTo(static_cast<MotorNum_t>(data[1]), position);
+            }
+            data.clear();
+        });
+
+        Slave::addCallback(CALLBACK_MOTOR_CLOSED_LOOP_GET_STATUS, [](std::vector<uint8_t> &data) {
+            ClosedLoopStatus_t status = MotorStepperClosedLoop::getStatus(static_cast<MotorNum_t>(data[1]));
+            uint8_t *ptr              = reinterpret_cast<uint8_t *>(&status);
+            data.insert(data.end(), ptr, ptr + sizeof(ClosedLoopStatus_t));
+        });
+
+        Slave::addCallback(CALLBACK_MOTOR_CLOSED_LOOP_READ_TRACE, [](std::vector<uint8_t> &data) {
+            static ClosedLoopSample_t samples[60];  // off the stack of the bus task, which runs one callback at a time
+            int asked = (data.size() >= 3) ? std::min((int)data[2], 60) : 0;
+            int count = MotorStepperClosedLoop::readTrace(static_cast<MotorNum_t>(data[1]), samples, asked);
+            uint8_t *ptr = reinterpret_cast<uint8_t *>(samples);
+            data.insert(data.end(), ptr, ptr + count * sizeof(ClosedLoopSample_t));
+        });
+
         Slave::addCallback(CALLBACK_MOTOR_ATTACH_LIMIT_SWITCH, [](std::vector<uint8_t> &data) {
             MotorNum_t motor = static_cast<MotorNum_t>(data[1]);
             DinNum_t din    = static_cast<DinNum_t>(data[2]);
@@ -231,6 +278,8 @@ public:
     }
 
 private:
+    static Encoder** _encoders;
+    static int _encoderCount;
     static MotorNum_t _motorNums[MOTOR_MAX];
     static void _waitTask(void *pvParameters);
     static TaskHandle_t _waitTaskHandler[MOTOR_MAX];

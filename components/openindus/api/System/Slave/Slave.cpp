@@ -19,6 +19,9 @@ std::map<uint8_t, std::function<void(std::vector<uint8_t>&)>> Slave::_callbacks;
 std::list<std::function<void(void)>> Slave::_resetCallbacks;
 std::map<uint8_t, std::function<void(std::vector<uint8_t> &)>> Slave::_eventCallbacks;
 std::vector<EventCallbackConfig_s> Slave::_eventCallbackConfigs;
+RingbufHandle_t Slave::_logRingbuf = NULL;
+vprintf_like_t Slave::_prevVprintf = NULL;
+std::atomic<uint32_t> Slave::_logLost(0);
 
 int Slave::init(void)
 {
@@ -289,6 +292,44 @@ void Slave::_busRsTask(void *pvParameters)
                 }
                 break;
             }
+            case CMD_READ_LOG:
+            {
+                /* No ESP_LOGx in this case: it would feed the captured log */
+                if (frame.id == _id) {
+                    if (_logRingbuf == NULL) {
+                        _logRingbuf = xRingbufferCreate(4096, RINGBUF_TYPE_BYTEBUF);
+                        if (_logRingbuf != NULL) {
+                            _prevVprintf = esp_log_set_vprintf(_logVprintf);
+                        }
+                    }
+                    uint16_t size = 0; // Requested size
+                    if (frame.length >= sizeof(size)) {
+                        memcpy(&size, frame.data, sizeof(size));
+                    }
+                    size = std::min<uint16_t>(size, 1000);
+                    uint16_t length = 0;
+                    uint32_t lost = (size >= 32) ? _logLost.exchange(0) : 0; // The line below fits in 32 bytes
+                    if (lost > 0) {
+                        length = snprintf((char*)frame.data, size, "[log: %u bytes lost]\n", (unsigned int)lost);
+                    }
+                    while ((_logRingbuf != NULL) && (length < size)) {
+                        size_t chunk = 0; // A wrapped ring buffer is read in two chunks
+                        void* item = xRingbufferReceiveUpTo(_logRingbuf, &chunk, 0, size - length);
+                        if (item == NULL) {
+                            break;
+                        }
+                        memcpy(&frame.data[length], item, chunk);
+                        vRingbufferReturnItem(_logRingbuf, item);
+                        length += chunk;
+                    }
+                    frame.length = length;
+                    frame.dir = 0;
+                    frame.ack = false;
+                    frame.id = _id;
+                    BusRS::write(&frame);
+                }
+                break;
+            }
             default:
                 break;
             }
@@ -296,6 +337,33 @@ void Slave::_busRsTask(void *pvParameters)
     }
     free(frame.data);
     frame.data = NULL;
+}
+
+/**
+ * @brief Log output hook: prints as before and copies the text into the log ring buffer
+ *
+ * @param fmt Format string
+ * @param args Arguments
+ * @return Value returned by the previous log output function
+ */
+int Slave::_logVprintf(const char* fmt, va_list args)
+{
+    char line[200];
+    va_list copy;
+    va_copy(copy, args);
+    int len = vsnprintf(line, sizeof(line), fmt, copy);
+    va_end(copy);
+    if (len > 0) {
+        size_t n = std::min<size_t>(len, sizeof(line) - 1);
+        if (len >= (int)sizeof(line)) {
+            line[n - 1] = '\n'; // Truncated: keep the end of line
+        }
+        if (xRingbufferSend(_logRingbuf, line, n, 0) != pdTRUE) {
+            _logLost += n;
+        }
+    }
+    /* NULL only between esp_log_set_vprintf() and the store of its result */
+    return (_prevVprintf != NULL) ? _prevVprintf(fmt, args) : vprintf(fmt, args);
 }
 
 void Slave::_busCanTask(void *pvParameters) 

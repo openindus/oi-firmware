@@ -10,6 +10,8 @@
 
 #if defined(CONFIG_MODULE_SLAVE)
 
+Encoder** MotorStepperCmdHandler::_encoders = nullptr;
+int MotorStepperCmdHandler::_encoderCount = 0;
 MotorNum_t MotorStepperCmdHandler::_motorNums[MOTOR_MAX] = {MOTOR_1, MOTOR_2};
 TaskHandle_t MotorStepperCmdHandler::_waitTaskHandler[MOTOR_MAX] = {NULL, NULL};
 

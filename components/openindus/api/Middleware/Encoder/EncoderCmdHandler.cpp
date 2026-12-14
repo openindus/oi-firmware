@@ -23,8 +23,10 @@ int EncoderCmdHandler::init(Encoder** encoder)
         DinNum_t A   = (DinNum_t)msgBytes[2];
         DinNum_t B   = (DinNum_t)msgBytes[3];
         uint32_t *ppr = reinterpret_cast<uint32_t *>(&msgBytes[4]);
+        /* A master older than 2.4.0 sends no decoding */
+        EncoderDecoding_t decoding = (msgBytes.size() > 8) ? (EncoderDecoding_t)msgBytes[8] : ENCODER_X2;
         if (_encoder[instance] != nullptr) {
-            _encoder[instance]->begin(A, B, *ppr);
+            _encoder[instance]->begin(A, B, *ppr, decoding);
         }
     });
 
